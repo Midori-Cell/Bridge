@@ -64,6 +64,18 @@ name or last message. **Settings** is at the bottom.
 - **Zoom:** Ctrl + mouse wheel zooms the whole window, or Ctrl +/- and Ctrl 0, from 60 to 200 %. With the pointer on the chat,
   Ctrl + mouse wheel changes only the size of the messages and the text box (70 to 220 %); *Settings > Chat size > Reset* undoes it.
 
+**The Files page** (*Files* at the top of the sidebar, with the number of files) lists every file sent or received with
+any phone or PC, newest first and by day. Each line says *From NAME* or *Sent to NAME*, the size and the time.
+
+- Buttons on top show the files of one device (*Everyone* shows all); *All / Received / Sent* and the search field
+  narrow the list down by direction and by file name.
+- **Media** shows pictures and videos as tiles. *+ N more* shows all of them, *Show less* folds them up again. Click a
+  picture to see it large; a picture someone wants to send shows its blurred preview and *Get*.
+- Hover a line for **Open**, **Folder** and **Chat** (opens the conversation with that device); right-click gives the same.
+  A file that is offered right now has **Get** and **Decline**; a declined one is marked *Declined* (until Bridge is
+  restarted).
+- *Clear list* in a conversation also takes that conversation's files off this page.
+
 **Receiving files from another PC:** a card says "NAME wants to send a file" with **Accept** and **Decline**. Nothing is
 received until you accept, and offers expire after 15 minutes. You can turn the question off in *Settings > Ask before
 receiving a file*. A transfer in progress can be cancelled by either side. For files you send to another PC, *Settings >

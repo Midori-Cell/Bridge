@@ -13,6 +13,7 @@ mod hub;
 mod icon;
 mod icons;
 mod minimize;
+mod files;
 mod notify;
 mod sound;
 mod viewer;

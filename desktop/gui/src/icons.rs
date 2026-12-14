@@ -18,6 +18,18 @@ pub enum Icon {
     Copy,
     Trash,
     Close,
+    /// Received: an arrow pointing down.
+    ArrowDown,
+    /// Sent: an arrow pointing up.
+    ArrowUp,
+    Picture,
+    Video,
+    /// A circle with a slash: declined.
+    Blocked,
+    /// A circle with a check mark: ready.
+    CheckCircle,
+    /// An arrow into a tray: download.
+    Download,
 }
 
 /// Draw `icon` centered at `c`, fitting a square of `size` points.
@@ -93,6 +105,38 @@ pub fn draw(painter: &Painter, icon: Icon, c: Pos2, size: f32, color: Color32) {
             let thick = Stroke::new(2.0, color);
             painter.line_segment([at(-0.3, -0.3), at(0.3, 0.3)], thick);
             painter.line_segment([at(-0.3, 0.3), at(0.3, -0.3)], thick);
+        }
+        Icon::ArrowDown => {
+            painter.line_segment([at(0.0, -0.38), at(0.0, 0.36)], stroke);
+            painter.add(egui::Shape::line(vec![at(-0.26, 0.1), at(0.0, 0.36), at(0.26, 0.1)], stroke));
+        }
+        Icon::ArrowUp => {
+            painter.line_segment([at(0.0, 0.38), at(0.0, -0.36)], stroke);
+            painter.add(egui::Shape::line(vec![at(-0.26, -0.1), at(0.0, -0.36), at(0.26, -0.1)], stroke));
+        }
+        Icon::Picture => {
+            let r = egui::Rect::from_center_size(c, vec2(0.84 * s, 0.68 * s));
+            painter.rect_stroke(r, CornerRadius::same(2), stroke, StrokeKind::Middle);
+            painter.circle_stroke(at(-0.16, -0.1), 0.07 * s, stroke);
+            painter.add(egui::Shape::line(vec![at(-0.42, 0.3), at(0.1, -0.04), at(0.42, 0.2)], stroke));
+        }
+        Icon::Video => {
+            let r = egui::Rect::from_center_size(c, vec2(0.84 * s, 0.68 * s));
+            painter.rect_stroke(r, CornerRadius::same(2), stroke, StrokeKind::Middle);
+            painter.add(egui::Shape::convex_polygon(vec![at(-0.1, -0.16), at(0.18, 0.0), at(-0.1, 0.16)], color, Stroke::NONE));
+        }
+        Icon::Blocked => {
+            painter.circle_stroke(c, 0.36 * s, stroke);
+            painter.line_segment([at(-0.25, -0.25), at(0.25, 0.25)], stroke);
+        }
+        Icon::CheckCircle => {
+            painter.circle_stroke(c, 0.38 * s, stroke);
+            painter.add(egui::Shape::line(vec![at(-0.17, 0.02), at(-0.05, 0.14), at(0.18, -0.12)], stroke));
+        }
+        Icon::Download => {
+            painter.line_segment([at(0.0, -0.4), at(0.0, 0.16)], stroke);
+            painter.add(egui::Shape::line(vec![at(-0.22, -0.06), at(0.0, 0.16), at(0.22, -0.06)], stroke));
+            painter.line_segment([at(-0.36, 0.38), at(0.36, 0.38)], stroke);
         }
     }
 }

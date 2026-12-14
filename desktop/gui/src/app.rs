@@ -34,6 +34,8 @@ pub enum Sel {
     Auto,
     Phone(String),
     Pc(String),
+    /// Every file sent or received, with any device.
+    Files,
     Settings,
 }
 
@@ -123,6 +125,8 @@ pub struct App {
     seen: HashMap<String, (TransferState, Instant)>,
     /// A picture shown large inside the window.
     pub(crate) viewer: Option<crate::viewer::Viewer>,
+    /// The Files page: its filters and the list.
+    pub(crate) files: crate::files::FilesView,
 }
 
 impl App {
@@ -158,6 +162,7 @@ impl App {
             offer_timeout_edit: String::new(),
             chat_rect: None,
             seen: HashMap::new(),
+            files: Default::default(),
         }
     }
 
@@ -212,7 +217,7 @@ impl App {
         let valid = match &self.sel {
             Sel::Phone(id) => d.phones.iter().any(|p| &p.id == id),
             Sel::Pc(id) => d.peers.iter().any(|p| &p.id == id),
-            Sel::Settings => true,
+            Sel::Settings | Sel::Files => true,
             Sel::Auto => false,
         };
         if !valid {
@@ -318,6 +323,7 @@ impl eframe::App for App {
         self.handle_mac_window_keys(&ctx);
         self.handle_zoom(&ctx);
         self.follow_background_changes(&data);
+        self.files.update(&self.hub.bridge, &data.phones, &data.peers, data.now);
 
         let p = palette_of(&ctx);
         egui::Panel::left("sidebar")
@@ -334,6 +340,7 @@ impl eframe::App for App {
                     ui.add_space(24.0);
                 });
             }
+            (Sel::Files, _) => self.files_page(ui, &data.phones, &data.peers),
             (_, Some(c)) => self.conversation_page(ui, c, &data),
             _ => self.welcome_page(ui),
         });
@@ -391,6 +398,10 @@ impl App {
             Some(false) => self.start_phone_pairing(),
             Some(true) => self.sheet = Some(Sheet::PairPc),
             None => {}
+        }
+        ui.add_space(4.0);
+        if files_item(ui, &p, self.sel == Sel::Files, self.files.count()).clicked() {
+            self.sel = Sel::Files;
         }
         ui.add_space(2.0);
 
@@ -468,14 +479,16 @@ impl App {
 
         ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
-            ui.horizontal(|ui| {
-                ui.add_space(10.0);
-                widgets::status(ui, true, "Running");
-            });
             let selected = self.sel == Sel::Settings;
             if settings_item(ui, &p, selected).clicked() {
                 self.sel = Sel::Settings;
             }
+            ui.horizontal(|ui| {
+                ui.add_space(10.0);
+                let (r, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+                icons::draw(ui.painter(), Icon::CheckCircle, r.center(), 14.0, p.green);
+                ui.label(RichText::new("Ready to receive").small().color(p.label2));
+            });
         });
     }
 
@@ -496,15 +509,19 @@ impl App {
 
     /// Show a file: a picture large inside the window, anything else with the system's program.
     pub(crate) fn open_file(&mut self, f: &bridge_core::FileRef, notes: &[bridge_core::Note]) {
+        let files: Vec<bridge_core::FileRef> = notes.iter().filter_map(|n| n.file.clone()).collect();
+        self.open_file_among(f, files);
+    }
+
+    /// Show a file; a picture is shown large with the other pictures of `files` next to it (in that order).
+    pub(crate) fn open_file_among(&mut self, f: &bridge_core::FileRef, files: Vec<bridge_core::FileRef>) {
         let here = f.local_path.as_deref().map(std::path::Path::new).is_some_and(|p| p.is_file());
         if here && bridge_core::thumb::is_picture_name(&f.name) {
             let mut pics: Vec<bridge_core::FileRef> = Vec::new();
-            for n in notes {
-                if let Some(g) = &n.file {
-                    let ok = bridge_core::thumb::is_picture_name(&g.name) && g.local_path.as_deref().map(std::path::Path::new).is_some_and(|p| p.is_file());
-                    if ok && pics.iter().all(|x| x.id != g.id) {
-                        pics.push(g.clone());
-                    }
+            for g in &files {
+                let ok = bridge_core::thumb::is_picture_name(&g.name) && g.local_path.as_deref().map(std::path::Path::new).is_some_and(|p| p.is_file());
+                if ok && pics.iter().all(|x| x.id != g.id) {
+                    pics.push(g.clone());
                 }
             }
             if pics.iter().all(|x| x.id != f.id) {
@@ -1216,6 +1233,25 @@ fn settings_item(ui: &mut egui::Ui, p: &Palette, selected: bool) -> egui::Respon
     let color = if selected { p.on_tint } else { p.label };
     icons::draw(ui.painter(), Icon::Gear, rect.left_center() + Vec2::new(18.0, 0.0), 16.0, color);
     ui.painter().text(rect.left_center() + Vec2::new(36.0, 0.0), Align2::LEFT_CENTER, "Settings", FontId::proportional(14.0), color);
+    resp
+}
+
+/// The Files item at the top of the sidebar: folder, the word centered, the number of files at the end.
+fn files_item(ui: &mut egui::Ui, p: &Palette, selected: bool, count: usize) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let radius = egui::CornerRadius::same(theme::FIELD_RADIUS);
+    if selected {
+        ui.painter().rect_filled(rect, radius, p.tint);
+    } else if resp.hovered() {
+        ui.painter().rect_filled(rect, radius, p.field_hover);
+    }
+    let (color, quiet) = if selected { (p.on_tint, p.on_tint.gamma_multiply(0.85)) } else { (p.label, p.label2) };
+    icons::draw(ui.painter(), Icon::Folder, rect.left_center() + Vec2::new(18.0, 0.0), 16.0, color);
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, "Files", FontId::new(14.0, egui::FontFamily::Proportional), color);
+    if count > 0 {
+        ui.painter().text(rect.right_center() - Vec2::new(12.0, 0.0), Align2::RIGHT_CENTER, count.to_string(), FontId::proportional(12.0), quiet);
+    }
     resp
 }
 
