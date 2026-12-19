@@ -35,6 +35,10 @@ What another PC can see of you: your PC's name, nothing else. Not your phone, yo
 **The sidebar** lists your paired phones and PCs with their last activity and a short preview. **Search** filters them by
 name or last message. **Settings** is at the bottom.
 
+A device that sent you something you have not looked at yet pulses blue in the sidebar (with a dot) until you
+click it. When you come back to the window after a message arrived (from the tray, the taskbar or a notification),
+Bridge opens the conversation of the device that wrote last. Scroll bars only appear while you scroll.
+
 **A conversation** shows your messages on the right in blue and theirs on the left. Every device has its own conversation: a phone only ever gets the messages and files that were sent between it and this PC, never those of another phone.
 
 - **Send text:** type in the box and press *Send* (or Ctrl+Enter; the key is a setting). **Clipboard** (phones only) sends

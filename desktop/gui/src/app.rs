@@ -110,6 +110,8 @@ pub struct App {
     pub(crate) jump_after: Option<usize>,
     zoom_seen: f32,
     zoom_changed: Option<Instant>,
+    /// When the mouse wheel last scrolled: scroll bars are shown only shortly after.
+    last_scroll: Option<Instant>,
     zoom_saved: f32,
     /// Size of the chat alone, saved like `zoom`; `chat_rect` is where the chat was drawn last frame.
     pub(crate) chat_zoom: f32,
@@ -152,6 +154,7 @@ impl App {
             chat_h,
             jump_after: None,
             zoom_seen: zoom,
+            last_scroll: None,
             zoom_changed: None,
             zoom_saved: zoom,
             chat_zoom: chat_zoom.clamp(MIN_CHAT_ZOOM, MAX_CHAT_ZOOM),
@@ -256,6 +259,30 @@ impl App {
     }
 }
 
+impl App {
+    /// Scroll bars stay hidden; they fade in while the mouse wheel scrolls and out about a second later.
+    fn scroll_bars(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::MouseWheel { .. }))) {
+            self.last_scroll = Some(Instant::now());
+        }
+        let shown_for = Duration::from_millis(1000);
+        let active = self.last_scroll.is_some_and(|t| t.elapsed() < shown_for);
+        let t = ctx.animate_bool_with_time(theme::id("scroll_bars_shown"), active, 0.2);
+        let (handle, background) = (0.6 * t, 0.4 * t);
+        if (ctx.global_style().spacing.scroll.active_handle_opacity - handle).abs() > 0.001 {
+            ctx.all_styles_mut(|s| {
+                s.spacing.scroll.active_handle_opacity = handle;
+                s.spacing.scroll.active_background_opacity = background;
+                s.spacing.scroll.dormant_handle_opacity = 0.0;
+                s.spacing.scroll.dormant_background_opacity = 0.0;
+            });
+        }
+        if let (true, Some(at)) = (active, self.last_scroll) {
+            ctx.request_repaint_after(shown_for.saturating_sub(at.elapsed()) + Duration::from_millis(20));
+        }
+    }
+}
+
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // In front or not: messages only make a sound and a popup while the window is not being looked at.
@@ -270,6 +297,19 @@ impl eframe::App for App {
             // also take back the request to the taskbar / panel (orange entry, a panel that stays shown)
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Reset));
         }
+        if seen {
+            // open the conversation of the device that wrote last while nobody was looking
+            if let Some((phone, id)) = crate::hub::lock(&self.hub.jump_to).take() {
+                self.sel = if phone { Sel::Phone(id) } else { Sel::Pc(id) };
+            }
+            // the open conversation is being read
+            match &self.sel {
+                Sel::Phone(id) => self.hub.mark_read(true, id),
+                Sel::Pc(id) => self.hub.mark_read(false, id),
+                _ => {}
+            }
+        }
+        self.scroll_bars(ctx);
         // The tray icon blinks (a red dot, on and off) while a message waits. On Linux the panel is told once that the
         // icon needs attention (switching that on and off would make an auto-hiding panel pop up and down).
         if self.hub.attention.load(Ordering::SeqCst) {
@@ -445,7 +485,8 @@ impl App {
                 }
                 shown += 1;
                 let selected = self.sel == Sel::Phone(ph.id.clone());
-                let row = device_row(ui, &p, Icon::Phone, &ph.name, &time, &preview, selected, false, wants);
+                let unread = !selected && self.hub.is_unread(true, &ph.id);
+                let row = device_row(ui, &p, Icon::Phone, &ph.name, &time, &preview, selected, false, wants, unread);
                 if row.clicked() {
                     self.sel = Sel::Phone(ph.id.clone());
                 }
@@ -472,7 +513,8 @@ impl App {
                 }
                 shown += 1;
                 let selected = self.sel == Sel::Pc(pc.id.clone());
-                let row = device_row(ui, &p, Icon::Pc, &pc.name, &time, &preview, selected, false, wants);
+                let unread = !selected && self.hub.is_unread(false, &pc.id);
+                let row = device_row(ui, &p, Icon::Pc, &pc.name, &time, &preview, selected, false, wants, unread);
                 if unpair_menu(&row, &p) {
                     self.sheet = Some(Sheet::UnpairPc { id: pc.id.clone(), name: pc.name.clone() });
                 }
@@ -481,7 +523,7 @@ impl App {
                 }
             }
             for r in &requests {
-                device_row(ui, &p, Icon::Pc, &r.name, "", "Wants to pair", false, true, false);
+                device_row(ui, &p, Icon::Pc, &r.name, "", "Wants to pair", false, true, false, false);
             }
             if shown == 0 && requests.is_empty() {
                 quiet_line(ui, if d.peers.is_empty() { "No PC paired" } else { "No match" });
@@ -1199,12 +1241,22 @@ fn unpair_menu(row: &egui::Response, p: &Palette) -> bool {
     chosen
 }
 
-fn device_row(ui: &mut egui::Ui, p: &Palette, icon: Icon, name: &str, time: &str, preview: &str, selected: bool, pending: bool, alert: bool) -> egui::Response {
+/// `unread`: the device sent something that was not looked at yet; the row blinks (and keeps a dot) until it is opened.
+#[allow(clippy::too_many_arguments)]
+fn device_row(ui: &mut egui::Ui, p: &Palette, icon: Icon, name: &str, time: &str, preview: &str, selected: bool, pending: bool, alert: bool, unread: bool) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 48.0), Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     let radius = egui::CornerRadius::same(theme::FIELD_RADIUS);
     if selected {
         ui.painter().rect_filled(rect, radius, p.tint);
+    } else if unread {
+        // a soft pulse, about once a second
+        let t = ui.input(|i| i.time);
+        let k = (0.5 - 0.5 * (t * std::f64::consts::TAU / 1.2).cos()) as f32;
+        let base = if resp.hovered() { p.field_hover } else { p.sidebar };
+        ui.painter().rect_filled(rect, radius, base);
+        ui.painter().rect_filled(rect, radius, p.tint.gamma_multiply(0.08 + 0.27 * k));
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(40));
     } else if resp.hovered() {
         ui.painter().rect_filled(rect, radius, p.field_hover);
     }
@@ -1227,8 +1279,12 @@ fn device_row(ui: &mut egui::Ui, p: &Palette, icon: Icon, name: &str, time: &str
         w + 6.0
     };
     painter.galley(egui::pos2(left, rect.min.y + 7.0), widgets::one_line(&painter, name, 14.0, fg, right - left - time_w), fg);
-    let sub_color = if (pending || alert) && !selected { p.tint_text } else { fg2 };
-    painter.galley(egui::pos2(left, rect.min.y + 26.0), widgets::one_line(&painter, preview, 12.0, sub_color, right - left), sub_color);
+    if unread {
+        painter.circle_filled(egui::pos2(right - 4.0, rect.min.y + 32.0), 4.0, p.tint);
+    }
+    let sub_color = if (pending || alert || unread) && !selected { p.tint_text } else { fg2 };
+    let sub_w = if unread { right - left - 14.0 } else { right - left };
+    painter.galley(egui::pos2(left, rect.min.y + 26.0), widgets::one_line(&painter, preview, 12.0, sub_color, sub_w), sub_color);
     resp
 }
 

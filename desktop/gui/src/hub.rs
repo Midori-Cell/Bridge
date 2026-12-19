@@ -143,6 +143,11 @@ pub struct Hub {
     /// A message came in while the window was not in front: the icon asks for attention until the window is looked at.
     pub attention: AtomicBool,
     last_alert: Mutex<Option<Instant>>,
+    /// Devices whose new messages have not been looked at, as (phone, id), newest last. They blink in the sidebar.
+    pub unread: Mutex<Vec<(bool, String)>>,
+    /// The device that sent the last message while the window was not looked at; its conversation is opened when the
+    /// window is looked at again.
+    pub jump_to: Mutex<Option<(bool, String)>>,
     /// Result of the last "start pairing with another PC" request, picked up by the window.
     pair_result: Mutex<Option<Result<OutgoingPair, String>>>,
     folder_pick: Mutex<Option<PathBuf>>,
@@ -150,7 +155,7 @@ pub struct Hub {
     pub hotkey_id: std::sync::atomic::AtomicU32,
 }
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -176,6 +181,8 @@ impl Hub {
             hidden: AtomicBool::new(false),
             focused: AtomicBool::new(false),
             attention: AtomicBool::new(false),
+            unread: Mutex::new(Vec::new()),
+            jump_to: Mutex::new(None),
             last_alert: Mutex::new(None),
             pair_result: Mutex::new(None),
             folder_pick: Mutex::new(None),
@@ -226,6 +233,31 @@ impl Hub {
 
     /// A message or file arrived (or someone asks something): sound, popup and blinking icon, as far as Settings allow
     /// and only while the window is not in front. Several in a row make one notification.
+    /// A message or file came in from a device (a phone when `phone`): mark it unread, and remember it as the one to show
+    /// when the window is looked at again.
+    pub fn incoming(&self, phone: bool, id: &str) {
+        if id.is_empty() {
+            return;
+        }
+        {
+            let mut u = lock(&self.unread);
+            u.retain(|(p, i)| !(*p == phone && i == id));
+            u.push((phone, id.to_string()));
+        }
+        if !(self.focused.load(Ordering::SeqCst) && !self.hidden.load(Ordering::SeqCst)) {
+            *lock(&self.jump_to) = Some((phone, id.to_string()));
+        }
+        self.repaint();
+    }
+
+    pub fn is_unread(&self, phone: bool, id: &str) -> bool {
+        lock(&self.unread).iter().any(|(p, i)| *p == phone && i == id)
+    }
+
+    pub fn mark_read(&self, phone: bool, id: &str) {
+        lock(&self.unread).retain(|(p, i)| !(*p == phone && i == id));
+    }
+
     pub fn notify_message(&self, title: String, body: String) {
         if self.focused.load(Ordering::SeqCst) && !self.hidden.load(Ordering::SeqCst) {
             return;
@@ -585,6 +617,7 @@ impl Hub {
             loop {
                 match rx.recv().await {
                     Ok(Event::NoteAdded(n)) if n.src != "pc" => {
+                        me.incoming(true, &n.dev);
                         match (n.kind, n.text.as_deref(), n.file.as_ref()) {
                             (NoteKind::Text, Some(text), _) if me.settings().copy_incoming_text => {
                                 match me.write_clipboard_text(text) {
@@ -601,7 +634,8 @@ impl Hub {
                             (_, text, _) => me.notify_message(format!("Message from {}", n.src), crate::notify::preview(text.unwrap_or(""), 100)),
                         }
                     }
-                    Ok(Event::PeerNote { note, .. }) if note.src != "pc" => {
+                    Ok(Event::PeerNote { peer_id, note }) if note.src != "pc" => {
+                        me.incoming(false, &peer_id);
                         match (note.kind, note.file.as_ref()) {
                             (NoteKind::File, Some(f)) => {
                                 me.toast(format!("{} received from {}", f.name, note.src), false);

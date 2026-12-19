@@ -1,12 +1,21 @@
-Bridge 0.4.5 - COMPLETE source (replaces everything from 0.4.4)
+Bridge 0.4.6 - COMPLETE source (replaces everything from 0.4.5)
 
 HOW TO APPLY
 1. Unzip into your Bridge folder (the one that contains "desktop", "android", "docs", "packaging"), replace all files.
 2. cd desktop && cargo test --workspace --locked && cargo run --release -p bridge-gui
 3. Android: open the "android" folder in Android Studio, sync, run. THE NEW ANDROID CODE IS NOT COMPILED (see below), so expect
    to fix a few compile errors on the first build - send me the Gradle messages and I will fix them.
-4. To publish: commit in GitHub Desktop, push, then on the CLI:  git tag v0.4.5  and  git push origin v0.4.5
-   The tag must equal the version in desktop/Cargo.toml (0.4.5).
+4. To publish: commit in GitHub Desktop, push, then on the CLI:  git push  (the branch first!), then  git tag v0.4.6  and  git push origin v0.4.6
+   The tag must equal the version in desktop/Cargo.toml (0.4.6).
+
+NEW IN 0.4.6 (PC app only)
+- When you come back to the window after messages arrived while you were away (window in the tray, minimized, or
+  another window in front), Bridge opens the conversation of the device that wrote LAST.
+- Devices that sent something you have not looked at pulse blue in the sidebar, with a dot, until you click them
+  (or their conversation is open while you use the window). Several can pulse at once.
+- Scroll bars are hidden; they fade in while you scroll with the mouse wheel and fade out about a second later.
+  (Pointing exactly at the thin bar on the right edge still shows it, so it can be dragged.)
+- Tested here under a virtual display: pulse, dot, jump to the last sender, scroll bars appearing and fading.
 
 NEW IN 0.4.5
 - Linux: after a message came in, the icon stayed orange (and an auto-hiding panel stayed shown) even after the message

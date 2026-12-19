@@ -156,6 +156,15 @@ fn main() {
                         }
                     }
                     "clip" => h.send_clipboard(),
+                    // as if the first phone, then the first paired PC had sent a message
+                    "unread" => {
+                        if let Some(ph) = h.bridge.devices().first() {
+                            h.incoming(true, &ph.id);
+                        }
+                        if let Some(pc) = h.bridge.peers().first() {
+                            h.incoming(false, &pc.id);
+                        }
+                    }
                     // send the file named by BRIDGE_DEBUG_FILE to the first paired PC
                     "peerfile" => {
                         if let (Some(peer), Ok(file)) = (h.bridge.peers().first().map(|p| p.id.clone()), std::env::var("BRIDGE_DEBUG_FILE")) {
