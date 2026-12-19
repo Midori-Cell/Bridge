@@ -1,0 +1,111 @@
+Bridge 0.4.5 - COMPLETE source (replaces everything from 0.4.4)
+
+HOW TO APPLY
+1. Unzip into your Bridge folder (the one that contains "desktop", "android", "docs", "packaging"), replace all files.
+2. cd desktop && cargo test --workspace --locked && cargo run --release -p bridge-gui
+3. Android: open the "android" folder in Android Studio, sync, run. THE NEW ANDROID CODE IS NOT COMPILED (see below), so expect
+   to fix a few compile errors on the first build - send me the Gradle messages and I will fix them.
+4. To publish: commit in GitHub Desktop, push, then on the CLI:  git tag v0.4.5  and  git push origin v0.4.5
+   The tag must equal the version in desktop/Cargo.toml (0.4.5).
+
+NEW IN 0.4.5
+- Linux: after a message came in, the icon stayed orange (and an auto-hiding panel stayed shown) even after the message
+  was read. Now:
+  - The message counts as seen when the window is in front, when it is opened from the tray, or when the mouse is
+    used in the open window (on Wayland a window brought back from the tray often does not get the focus, so before,
+    Bridge never noticed it was looked at).
+  - When it is seen, the request to the taskbar is taken back and the tray icon goes back to normal.
+  - The tray icon is now set to "needs attention" once instead of switching on and off twice a second (each switch
+    made an auto-hiding panel pop up).
+  - A window closed to the tray no longer asks the taskbar for attention at all (the tray icon shows it). On Wayland
+    the panel keeps such a request until the window is clicked, and a program cannot take it back.
+- Phone: the "Bridge - Ready to receive from other devices" notification (was "...your other devices") is now silent
+  and lowest priority on a new channel, is not posted again when the service is already running, and Android may wait a
+  few seconds before showing it. The old "Receiving" channel is removed.
+- Tested here: the PC app builds and its tests pass. NOT tested: on KDE/Wayland (no panel here), and the Android
+  change is NOT compiled.
+
+NEW IN 0.4.4 (PC app only, the phone app is unchanged)
+- New Files page (design A): "Files" at the top of the sidebar, with the number of files. It lists every file sent to or
+  received from any phone or PC, newest first, by day, with "From NAME" / "Sent to NAME", size and time.
+  Device buttons on top (Everyone, each phone and PC with its count), All / Received / Sent, search by file name.
+  MEDIA: pictures and videos as tiles with "From NAME | time"; "+ N more" opens all, "Show less" folds them.
+  Click a picture to see it large (the in-app viewer, arrows go through the pictures on the page).
+  Hover a line for Open / Folder / Chat (Chat jumps to that conversation), or right-click.
+  A file offered right now shows Get and Decline (a picture also as a blurred tile with "Get"); declined files are
+  marked with a red "Declined" until Bridge restarts (declines are not saved, so they are gone after a restart).
+- Sidebar: the "Running" line is now a check mark with "Ready to receive", above Settings.
+- The file list under each chat is still there. "Clear list" there also clears that device's files from the Files page.
+- Release workflow: the Arch build installs alsa-lib (fixes "Missing dependencies: alsa-lib" from the 0.4.3 release).
+- Tested here: the page under a virtual display in dark and light, hover buttons, filters, + N more / Show less,
+  opening a picture, Get/Decline and Declined with test entries. NOT tested with a real second device offering a file.
+
+NEW IN 0.4.3
+- macOS: while Bridge runs, the Dock and the app switcher showed a different logo (the logo of the window library,
+  egui, which it puts in when the program sets no icon). Bridge now tells it to leave the app's own icon alone, so the
+  rounded Bridge icon stays. (Not tested on a Mac here; it is the library's documented way.)
+- The PC's notification sound is Bridge's own now, not the system's. Settings > Notifications: "Sound" (Chime, Pop, Bell,
+  Marimba, Ping; choosing one plays it, "Play" plays it again) and "Volume". The sounds are computed by the program and
+  played on the default audio output (new library: cpal). The system popup is always silent now.
+- BUILD: Linux needs libasound2-dev (Debian/Ubuntu) / alsa-lib (Arch) to build. Already added to both GitHub workflows,
+  the PKGBUILD and the README; the .deb picks up libasound2 by itself. If you build on CachyOS by hand: sudo pacman -S alsa-lib
+  (normally installed already).
+- Tested: the sounds (length, loudness, no click at the end), Settings page, "Play" without any audio device (nothing
+  happens, no crash). NOT heard on real speakers here, and not built on Windows/macOS here.
+
+NEW IN 0.4.2
+- Pictures open large INSIDE Bridge instead of the system's picture viewer.
+  PC: click a picture in the chat (or "Open" on a picture in the file list). Mouse wheel zooms around the pointer, drag
+  moves, double-click = fit / real size, Left/Right arrows (or the round buttons) = other pictures of that conversation,
+  Esc or a click beside the picture closes. Buttons at the top: open in the system viewer, show in folder, close.
+  The large view decodes the picture at up to 4096 px on a background thread (neighbours are decoded ahead).
+  Phone: tap a picture that is on the phone (saved, or one you sent). Full-screen, swipe for the other pictures, pinch or
+  double-tap to zoom, drag to move, tap to hide the bar, Back or x to close; "Open in..." still hands it to the gallery.
+  Pictures you send from the phone now keep a 1280 px copy (was 640) so they look sharp when zoomed.
+- Opening AND closing are animated (fade and slight zoom, about 0.2 s) on PC and phone. On the phone Android's own
+  dialog animation is switched off so opening and closing look the same.
+- Tested: PC viewer under a virtual display (open, arrows, wheel zoom, double-click real size, Esc). NOT compiled: the
+  Android viewer (PictureViewer.kt and the changes in HomeScreen.kt, Thumbs.kt).
+
+WHAT WAS NEW IN 0.4.1
+1. "Not seen" for a PC that is online: Bridge now checks paired PCs in the background (every few seconds), so a PC that is
+   in front of you shows Online without sending anything first.
+2. macOS icon: new rounded icon with all sizes up to 1024 px (bridge.icns), and the program no longer replaces it with a
+   small square picture at runtime (that was the blurry, square icon in the app switcher and the Dock).
+3. Notifications (new "Notifications" part of Settings on desktop and on the phone):
+   - PC: while the window is not in front, a new message/file or a request (send a file, pair) shows a popup from the system,
+     plays a sound and makes the icon ask for attention (taskbar flashes, Dock jumps, tray icon gets a red dot and blinks).
+     Three separate switches.
+   - Phone: pop-up, sound, vibration+light, each a switch (Android fixes these per notification channel, so Bridge makes
+     one channel per combination). Messages/files from another phone, and from the PC when "Receive while app is closed"
+     is on (then the phone also keeps following the PC's chat in the background).
+4. Dropping a file on Bridge's icon or shortcut (Windows, Linux launchers): before, the program refused the file path and
+   did nothing. Now the file argument is accepted and ignored, and a Bridge that is already running comes to the front.
+   Linux: the launcher has "%F" so files can be dropped on it. SEE "LIMITS" about the macOS Dock.
+5. Phone, FILES panel under the chat: files that are waiting or on their way are listed first, then the last few.
+6. Pictures are shown in the chat (PC and phone), blurred, and are NOT downloaded. A small 48 px JPEG preview travels with
+   the offer (new optional "thumb", see docs/PROTOCOL.md). Click/tap the picture to receive it, then it is shown sharp.
+   On the phone a picture offer is no longer a pop-up dialog; Decline is in the long-press menu.
+7. Phone: every line under FILES (chat and Files tab) says From NAME / To NAME.
+8. Phone: a file you declined cannot be downloaded by tapping it in the chat any more.
+9. Linux: bridge-app --minimized (also --start-minimized), and a note in the README on how to autostart minimized.
+
+TESTED
+- Rust: cargo test --workspace --locked (all pass, incl. new tests for background online status, picture previews).
+- Android logic on a plain JVM (android/jvm-tests/run.sh): history, TLS, the phone-to-phone engine incl. picture previews
+  and the new text callback, and a conversation with the real PC program. All pass.
+- PC window under a virtual display (Xvfb): blurred preview + click to download in the chat, Settings > Notifications,
+  second start with file arguments (exits 0, the first keeps running).
+
+NOT TESTED / NOT COMPILED
+- All new Android UI and glue code: Thumbs.kt, PictureBubble.kt, Notifier.kt and the edits to Phones, Bridge, Store, Widgets,
+  Home, Files, Settings, Convo, PeerService. (ImageDecoder, notification channels, the background following of the PC.)
+- macOS: the new icon, the Dock behaviour. Windows: the toast/sound script, taskbar flash, the foreground hand-over.
+  Linux: --minimized on real window managers, notify-send/sound on a real desktop, tray blink (needs a tray).
+
+LIMITS
+- macOS: dropping a file on the Dock icon is NOT supported. macOS only lets an app accept that if it handles an "open files"
+  event, which the window library Bridge uses does not pass on, and I could not write that native code safely without a Mac
+  to test (a mistake would break the macOS build). Clicking the Dock icon brings Bridge to the front as before.
+- A phone only hears about PC messages while Bridge is open or "Receive while app is closed" is on (the PC cannot push to it).
+- Pictures sent from a phone keep a 1280 px copy inside the app so the chat can show them sharp; they are not cleaned up yet.

@@ -261,14 +261,25 @@ impl eframe::App for App {
         // In front or not: messages only make a sound and a popup while the window is not being looked at.
         let focused = ctx.input(|i| i.viewport().focused).unwrap_or(false);
         self.hub.focused.store(focused, Ordering::SeqCst);
-        if focused {
-            self.hub.attention.store(false, Ordering::SeqCst);
+        // The message counts as seen when the window is in front, or when the pointer is used in the open window: on
+        // Linux (Wayland) a window brought back from the tray is often shown without getting the focus.
+        let minimized = ctx.input(|i| i.viewport().minimized).unwrap_or(false);
+        let used = ctx.input(|i| i.pointer.has_pointer() && (i.pointer.is_moving() || i.pointer.any_down() || i.events.iter().any(|e| matches!(e, egui::Event::MouseWheel { .. }))));
+        let seen = focused || (used && !minimized && !self.hub.hidden.load(Ordering::SeqCst));
+        if seen && self.hub.attention.swap(false, Ordering::SeqCst) {
+            // also take back the request to the taskbar / panel (orange entry, a panel that stays shown)
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Reset));
         }
-        // The tray icon blinks (a red dot, on and off) while a message waits.
+        // The tray icon blinks (a red dot, on and off) while a message waits. On Linux the panel is told once that the
+        // icon needs attention (switching that on and off would make an auto-hiding panel pop up and down).
         if self.hub.attention.load(Ordering::SeqCst) {
-            let phase = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0) / 600).is_multiple_of(2);
-            self.keep.alert(phase);
-            ctx.request_repaint_after(Duration::from_millis(600));
+            if cfg!(target_os = "linux") {
+                self.keep.alert(true);
+            } else {
+                let phase = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0) / 600).is_multiple_of(2);
+                self.keep.alert(phase);
+                ctx.request_repaint_after(Duration::from_millis(600));
+            }
         } else {
             self.keep.alert(false);
         }

@@ -243,7 +243,11 @@ impl Hub {
         }
         if s.notify_blink {
             self.attention.store(true, Ordering::SeqCst);
-            if let Some(c) = self.ctx.get() {
+            // Linux: a window closed to the tray gets no taskbar request; the tray icon shows it. On Wayland the panel
+            // keeps such a request (an orange entry, a panel that does not hide) until the window is clicked, and a
+            // program cannot take it back.
+            let ask_taskbar = !(cfg!(target_os = "linux") && self.hidden.load(Ordering::SeqCst));
+            if let (true, Some(c)) = (ask_taskbar, self.ctx.get()) {
                 c.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
             }
             self.repaint();
@@ -531,7 +535,10 @@ impl Hub {
 
     pub fn show_window(&self) {
         self.hidden.store(false, Ordering::SeqCst);
+        // Opened from the tray or a second start: what came in is being looked at now.
+        self.attention.store(false, Ordering::SeqCst);
         if let Some(c) = self.ctx.get() {
+            c.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Reset));
             c.send_viewport_cmd(egui::ViewportCommand::Visible(true));
             c.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             c.send_viewport_cmd(egui::ViewportCommand::Focus);

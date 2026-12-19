@@ -23,26 +23,55 @@ class PeerService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Receiving", NotificationManager.IMPORTANCE_MIN))
+        // The first versions used another channel; Android keeps a channel's settings, so it is replaced by a new,
+        // silent one instead of being changed.
+        manager.deleteNotificationChannel(OLD_CHANNEL)
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL, "Receiving in the background", NotificationManager.IMPORTANCE_MIN).apply {
+                setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
+                enableLights(false)
+            }
+        )
         val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("Bridge")
-            .setContentText("Ready to receive from your other devices")
+            .setContentText("Ready to receive from other devices")
             .setOngoing(true)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            // Android may wait a few seconds before it shows the notification of a service that was just started
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
             .setContentIntent(open)
             .build()
         ServiceCompat.startForeground(this, ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        running = true
         Phones.startForService()
         Bridge.backgroundChanged()
         return START_STICKY
     }
 
+    override fun onDestroy() {
+        running = false
+        super.onDestroy()
+    }
+
     companion object {
-        private const val CHANNEL = "receiving"
+        private const val OLD_CHANNEL = "receiving"
+        private const val CHANNEL = "receiving_quiet"
         private const val ID = 2
 
+        /** The service is running: starting it again would only post its notification again. */
+        @Volatile
+        private var running = false
+
         fun start(context: Context) {
+            if (running) return
             try {
                 ContextCompat.startForegroundService(context, Intent(context, PeerService::class.java))
             } catch (e: Exception) {
