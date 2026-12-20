@@ -34,21 +34,7 @@ class PeerService : Service() {
                 enableLights(false)
             }
         )
-        val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
-        val notification: Notification = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("Bridge")
-            .setContentText("Ready to receive from other devices")
-            .setOngoing(true)
-            .setSilent(true)
-            .setOnlyAlertOnce(true)
-            .setShowWhen(false)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            // Android may wait a few seconds before it shows the notification of a service that was just started
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
-            .setContentIntent(open)
-            .build()
+        val notification = quiet(this)
         ServiceCompat.startForeground(this, ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         running = true
         Phones.startForService()
@@ -64,11 +50,33 @@ class PeerService : Service() {
     companion object {
         private const val OLD_CHANNEL = "receiving"
         private const val CHANNEL = "receiving_quiet"
-        private const val ID = 2
+        /** Its notification; while files are sent or received, [TransferService] shows the progress in it. */
+        const val ID = 2
 
         /** The service is running: starting it again would only post its notification again. */
         @Volatile
         private var running = false
+
+        val isRunning: Boolean get() = running
+
+        /** The quiet notification of the running service. */
+        fun quiet(context: Context): Notification {
+            val open = PendingIntent.getActivity(context, 2, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
+            return NotificationCompat.Builder(context, CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat)
+                .setContentTitle("Bridge")
+                .setContentText("Ready to receive from other devices")
+                .setOngoing(true)
+                .setSilent(true)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .setPriority(NotificationCompat.PRIORITY_MIN)
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
+                // Android may wait a few seconds before it shows the notification of a service that was just started
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
+                .setContentIntent(open)
+                .build()
+        }
 
         fun start(context: Context) {
             if (running) return

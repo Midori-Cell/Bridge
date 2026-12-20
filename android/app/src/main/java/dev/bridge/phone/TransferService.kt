@@ -31,13 +31,19 @@ import kotlinx.coroutines.launch
 class TransferService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var watching = false
+    /** This service shows its own notification. When it does not, [PeerService] runs and its notification shows the
+     *  progress instead, so there is only one Bridge notification. */
+    private var foreground = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.channel_transfers), NotificationManager.IMPORTANCE_LOW))
-        ServiceCompat.startForeground(this, ID, build("Bridge", "Starting...", null), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        if (!foreground && !(intent?.getBooleanExtra(EXTRA_SHARED, false) == true && PeerService.isRunning)) {
+            ServiceCompat.startForeground(this, ID, build("Bridge", "Starting...", null), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            foreground = true
+        }
 
         if (intent?.action == ACTION_SEND) {
             val clip = intent.clipData
@@ -56,7 +62,11 @@ class TransferService : Service() {
                     val busy = list.filter { it.running }
                     if (busy.isEmpty()) {
                         delay(2000) // a new transfer may follow right away
-                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        if (foreground) {
+                            stopForeground(STOP_FOREGROUND_REMOVE)
+                        } else if (PeerService.isRunning) {
+                            manager.notify(PeerService.ID, PeerService.quiet(this@TransferService))
+                        }
                         stopSelf()
                     } else {
                         val up = busy.count { it.upload }
@@ -67,7 +77,7 @@ class TransferService : Service() {
                         ).joinToString(" and ")
                         val total = busy.sumOf { it.size }
                         val percent = if (total > 0) (busy.sumOf { it.done } * 100 / total).toInt().coerceIn(0, 100) else null
-                        manager.notify(ID, build("Bridge", what, percent))
+                        manager.notify(if (foreground) ID else PeerService.ID, build("Bridge", what, percent))
                     }
                 }
             }
@@ -98,6 +108,21 @@ class TransferService : Service() {
         private const val ID = 1
         private const val ACTION_SEND = "dev.bridge.phone.SEND_FILES"
         private const val EXTRA_PC = "pc"
+        private const val EXTRA_SHARED = "shared"
+
+        /** Start the service. While [PeerService] runs, the app counts as in the foreground and its notification is
+         *  used for the progress; otherwise the service shows its own. */
+        fun start(context: Context, intent: Intent = Intent(context, TransferService::class.java)) {
+            if (PeerService.isRunning) {
+                try {
+                    context.startService(intent.putExtra(EXTRA_SHARED, true))
+                    return
+                } catch (ignored: Exception) {
+                    intent.removeExtra(EXTRA_SHARED)
+                }
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
 
         /** Send files to a PC. They are handed over through the service so their read permission outlives the screen that got them. */
         fun sendFiles(context: Context, uris: List<Uri>, pc: Pc) = sendFilesTo(context, uris, pc.id)
@@ -112,7 +137,7 @@ class TransferService : Service() {
                 .putExtra(EXTRA_PC, id)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             intent.clipData = clip
-            ContextCompat.startForegroundService(context, intent)
+            start(context, intent)
         }
     }
 }

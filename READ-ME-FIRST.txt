@@ -1,12 +1,25 @@
-Bridge 0.4.6 - COMPLETE source (replaces everything from 0.4.5)
+Bridge 0.4.7 - COMPLETE source (replaces everything from 0.4.6)
 
 HOW TO APPLY
 1. Unzip into your Bridge folder (the one that contains "desktop", "android", "docs", "packaging"), replace all files.
 2. cd desktop && cargo test --workspace --locked && cargo run --release -p bridge-gui
 3. Android: open the "android" folder in Android Studio, sync, run. THE NEW ANDROID CODE IS NOT COMPILED (see below), so expect
    to fix a few compile errors on the first build - send me the Gradle messages and I will fix them.
-4. To publish: commit in GitHub Desktop, push, then on the CLI:  git push  (the branch first!), then  git tag v0.4.6  and  git push origin v0.4.6
-   The tag must equal the version in desktop/Cargo.toml (0.4.6).
+4. To publish: commit in GitHub Desktop, push, then on the CLI:  git push  (the branch first!), then  git tag v0.4.7  and  git push origin v0.4.7
+   The tag must equal the version in desktop/Cargo.toml (0.4.7).
+
+NEW IN 0.4.7
+- PC: a picture the phone (or another PC) wants to send now shows up IN THE CHAT, blurred, with "Get | size".
+  Click it to fetch it, or the red x on its corner (when you point at the picture) to decline. While it comes in,
+  the bubble shows the percent; then the real picture replaces it. It is no longer listed under TRANSFERS
+  (other files still are, and so are declined or failed pictures).
+- Phone: while "Receive while the app is closed" is on, sending or receiving no longer adds a second notification.
+  The progress ("Sending 1 file", with a bar) is shown in the one Bridge notification, which goes back to the quiet
+  "Ready to receive from other devices" afterwards. (Android requires that notification while Bridge listens in the
+  background. If you don't want to see it at all: long-press it > turn off "Receiving in the background"; Bridge
+  keeps working.)
+- Tested here: the PC picture bubbles (with test entries) under a virtual display, PC tests pass.
+  NOT tested: a real phone offer, and the Android change is NOT compiled.
 
 NEW IN 0.4.6 (PC app only)
 - When you come back to the window after messages arrived while you were away (window in the tray, minimized, or

@@ -708,7 +708,7 @@ object Bridge {
         if (file.id in _declined.value && !ignoreDeclined) return // declined files are not fetched
         _transfers.update { l -> l.filter { it.key != file.id } + Transfer(file.id, pc.id, file.name, file.size, upload = false) }
         try {
-            ContextCompat.startForegroundService(app, Intent(app, TransferService::class.java))
+            TransferService.start(app)
         } catch (ignored: Exception) {
             // the app is in the background: the download still runs, only without the notification
         }

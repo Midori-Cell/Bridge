@@ -101,6 +101,10 @@ pub enum MsgAction {
     ClearReply,
     /// A web address in a message was clicked.
     OpenLink(String),
+    /// Fetch a file the other side offered (the transfer id).
+    Accept(String),
+    /// Say no to a file the other side offered (the transfer id).
+    Decline(String),
 }
 
 pub enum HistoryAction {

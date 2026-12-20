@@ -2,7 +2,7 @@
 
 use std::sync::atomic::Ordering;
 
-use bridge_core::{Device, Direction, Peer};
+use bridge_core::{Device, Direction, Peer, TransferState};
 use egui::{vec2, CornerRadius, Rect, RichText, Ui};
 
 use crate::app::{App, Conv, Data, Sheet};
@@ -103,8 +103,9 @@ impl App {
             if jump_to_end || self.jump_after.is_some_and(|n| n > c.notes.len() + 1) {
                 self.jump_after = None;
             }
+            let offers = self.chat_offers(c.phone, &c.id);
             let (text, hint) = if c.phone { (&mut self.phone_text, "Type or paste a note for the phone") } else { (&mut self.pc_text, "Type or paste a message") };
-            let out = chat::show(ui, height, Chat { id: &c.id, jump_to_end, notes: &c.notes, text, hint, clipboard: c.phone, send_key: self.hub.settings().send_key, reply, zoom: self.chat_zoom, widths: self.bubble_w, time_24h: self.hub.settings().time_24h });
+            let out = chat::show(ui, height, Chat { id: &c.id, jump_to_end, notes: &c.notes, text, hint, clipboard: c.phone, send_key: self.hub.settings().send_key, reply, zoom: self.chat_zoom, widths: self.bubble_w, time_24h: self.hub.settings().time_24h, offers: &offers });
             self.chat_rect = Some(out.rect);
             if let Some((own, w)) = out.width {
                 if own {
@@ -124,7 +125,9 @@ impl App {
             // Transfers sit under the chat and push the notes further down; the chat keeps its size.
             let (phone, cid) = (c.phone, c.id.clone());
             let list = self.visible_transfers(|t| {
-                if phone { matches!(t.dir, Direction::ToPc | Direction::ToPhone) && t.device_id == cid } else { matches!(t.dir, Direction::ToPeer | Direction::FromPeer) && t.device_id == cid }
+                let here = if phone { matches!(t.dir, Direction::ToPc | Direction::ToPhone) && t.device_id == cid } else { matches!(t.dir, Direction::ToPeer | Direction::FromPeer) && t.device_id == cid };
+                // pictures coming in are shown in the chat instead
+                here && !in_chat(t)
             });
             match common::transfers(ui, &list) {
                 Some(TransferAction::Accept(id)) => self.hub.accept_file(&id),
@@ -208,6 +211,8 @@ impl App {
             }
             MsgAction::Open(f) => self.open_file(&f, &c.notes),
             MsgAction::ShowFolder(f) => self.hub.show_file(&f),
+            MsgAction::Accept(id) => self.hub.accept_file(&id),
+            MsgAction::Decline(id) => self.hub.decline_file(&id),
             MsgAction::OpenLink(url) => {
                 if let Err(e) = open::that_detached(&url) {
                     self.hub.toast(format!("Could not open the link: {e}"), true);
@@ -749,5 +754,45 @@ fn custom_color_picker(ui: &mut Ui, rgb: &mut [u8; 3]) {
     if changed {
         *rgb = hsv_to_rgb(hsv);
         ui.data_mut(|d| d.insert_temp(hsv_id, hsv));
+    }
+}
+
+/// An incoming picture with a preview that is offered or on its way: it is shown in the chat, not under it.
+pub(crate) fn in_chat(t: &bridge_core::TransferInfo) -> bool {
+    matches!(t.dir, Direction::ToPc | Direction::FromPeer)
+        && t.thumb.is_some()
+        && bridge_core::thumb::is_picture_name(&t.name)
+        && matches!(t.state, TransferState::Offered | TransferState::Hashing | TransferState::Active | TransferState::Queued | TransferState::Done)
+}
+
+impl App {
+    /// The pictures this device wants to send or is sending, for the chat. They keep the time they were first seen.
+    fn chat_offers(&mut self, phone: bool, id: &str) -> Vec<chat::Offer> {
+        let now = crate::common::now_secs();
+        let all = self.hub.bridge.transfers();
+        self.offer_seen.retain(|k, _| all.iter().any(|t| &t.id == k));
+        let mut out: Vec<chat::Offer> = all
+            .into_iter()
+            .filter(|t| t.device_id == id && in_chat(t) && t.state != TransferState::Done)
+            .filter(|t| if phone { t.dir == Direction::ToPc } else { t.dir == Direction::FromPeer })
+            .map(|t| {
+                let ts = *self.offer_seen.entry(t.id.clone()).or_insert(now);
+                let state = match t.state {
+                    TransferState::Offered => chat::OfferState::Offered,
+                    _ => chat::OfferState::Receiving(if t.size == 0 { 0.0 } else { t.done as f32 / t.size as f32 }),
+                };
+                chat::Offer { id: t.id, name: t.name, size: t.size, thumb: t.thumb, ts, state }
+            })
+            .collect();
+        // Debug builds only: `BRIDGE_DEBUG_FILES=1` with a base64 JPEG in `BRIDGE_DEBUG_THUMB` adds an offered and an
+        // incoming picture, to look at them without a second device.
+        #[cfg(debug_assertions)]
+        if let (Ok(_), Ok(thumb)) = (std::env::var("BRIDGE_DEBUG_FILES"), std::env::var("BRIDGE_DEBUG_THUMB")) {
+            let fake = |key: &str, state| chat::Offer { id: key.into(), name: format!("{key}.jpg"), size: 4_200_000, thumb: Some(thumb.clone()), ts: now - 60.0, state };
+            out.push(fake("debug-offer", chat::OfferState::Offered));
+            out.push(fake("debug-coming", chat::OfferState::Receiving(0.42)));
+        }
+        out.sort_by(|a, b| a.ts.total_cmp(&b.ts));
+        out
     }
 }

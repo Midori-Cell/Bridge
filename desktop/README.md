@@ -85,6 +85,9 @@ received until you accept, and offers expire after 15 minutes. You can turn the 
 receiving a file*. A transfer in progress can be cancelled by either side. For files you send to another PC, *Settings >
 Stop a file request that is not accepted after* withdraws the request automatically after that many seconds (0: wait until
 the other person answers).
+A **picture** (from a phone or a PC) shows up right in the chat instead, as its blurred preview with *Get*: click it
+to fetch the picture, or the red x on its corner to decline. While it comes in, the bubble shows how far it is; then
+the picture itself takes its place.
 
 **Pictures** appear in the chat as pictures, not as file cards. A picture that was offered shows a small preview enlarged, so
 blurred, and nothing is downloaded until you click it; then it is received and shown sharp. Clicking a received or sent picture

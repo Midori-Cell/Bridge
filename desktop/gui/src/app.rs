@@ -112,6 +112,8 @@ pub struct App {
     zoom_changed: Option<Instant>,
     /// When the mouse wheel last scrolled: scroll bars are shown only shortly after.
     last_scroll: Option<Instant>,
+    /// When each offered picture was first seen (transfer id → seconds), for its place in the chat.
+    pub(crate) offer_seen: HashMap<String, f64>,
     zoom_saved: f32,
     /// Size of the chat alone, saved like `zoom`; `chat_rect` is where the chat was drawn last frame.
     pub(crate) chat_zoom: f32,
@@ -155,6 +157,7 @@ impl App {
             jump_after: None,
             zoom_seen: zoom,
             last_scroll: None,
+            offer_seen: HashMap::new(),
             zoom_changed: None,
             zoom_saved: zoom,
             chat_zoom: chat_zoom.clamp(MIN_CHAT_ZOOM, MAX_CHAT_ZOOM),

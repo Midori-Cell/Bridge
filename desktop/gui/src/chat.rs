@@ -41,6 +41,28 @@ pub struct Chat<'a> {
     pub widths: Widths,
     /// Show times as 21:14 (true) or 9:14 PM (false).
     pub time_24h: bool,
+    /// Pictures the other side wants to send, shown in the chat (blurred) until they are here.
+    pub offers: &'a [Offer],
+}
+
+/// A picture the other side offered: shown as its blurred preview with "Get", then with the progress.
+pub struct Offer {
+    /// The transfer id.
+    pub id: String,
+    pub name: String,
+    pub size: u64,
+    pub thumb: Option<String>,
+    /// When it was first seen, to put it in time order with the messages.
+    pub ts: f64,
+    pub state: OfferState,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum OfferState {
+    /// Waiting for an answer.
+    Offered,
+    /// Coming in: the part done.
+    Receiving(f32),
 }
 
 /// The width the user dragged the messages to, separately for the own and the incoming ones.
@@ -131,13 +153,29 @@ fn transcript(ui: &mut Ui, outer: Rect, area: Rect, chat: &Chat, p: Palette) -> 
             // Short conversations sit at the bottom, next to the text box, like in a messenger.
             let pad = (view - last).max(0.0);
             ui.add_space(pad + 14.0 * z);
-            if notes.is_empty() {
+            if notes.is_empty() && chat.offers.is_empty() {
                 ui.vertical_centered(|ui| widgets::footnote(ui, "No messages yet. Type a note below, or drop files on the window."));
             }
             let now = now_secs();
             let today = crate::clock::local(now).map(|t| t.date_naive());
             let mut prev_day = None;
-            for n in notes {
+            let mut offers = chat.offers.iter().peekable();
+            for n in notes.iter().map(Some).chain(std::iter::once(None)) {
+                // offered pictures go where they belong in time (the rest after the last message)
+                while let Some(o) = offers.next_if(|o| n.is_none_or(|n| o.ts < n.ts)) {
+                    if let Some(day) = crate::clock::local(o.ts).map(|t| t.date_naive()) {
+                        if prev_day != Some(day) {
+                            day_line(ui, &p, &crate::clock::day_label(day, today.unwrap_or(day)), avail, z);
+                            prev_day = Some(day);
+                        }
+                    }
+                    ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                        if let Some(a) = offer_bubble(ui, &p, max_w, z, o, chat.time_24h) {
+                            action = Some(a);
+                        }
+                    });
+                }
+                let Some(n) = n else { break };
                 // a line with the day above the first message of each day
                 if n.ts > 0.0 {
                     if let Some(day) = crate::clock::local(n.ts).map(|t| t.date_naive()) {
@@ -597,6 +635,77 @@ fn picture_bubble(ui: &mut Ui, p: &Palette, corners: CornerRadius, own: bool, ma
     }
     let (action, _) = file_buttons(ui, &painter, p, rect, &resp, z, f, openable, Color32::WHITE, Color32::from_black_alpha(130));
     Some((action, resp))
+}
+
+/// A picture the other side wants to send: its blurred preview with "Get" (a click fetches it) and a red x to say
+/// no; while it comes in, how far it is.
+fn offer_bubble(ui: &mut Ui, p: &Palette, max_w: f32, z: f32, o: &Offer, h24: bool) -> Option<MsgAction> {
+    let corners = corners_for(false, z);
+    let known = crate::pictures::known_aspect(ui.ctx(), &o.id).unwrap_or(vec2(4.0, 3.0));
+    let edge = (260.0 * z).min(max_w);
+    let fit = |a: Vec2| {
+        let s = edge / a.x.max(a.y).max(1.0);
+        vec2((a.x * s).max(120.0 * z), (a.y * s).max(90.0 * z))
+    };
+    let visible = ui.is_rect_visible(Rect::from_min_size(ui.cursor().min, fit(known)));
+    let pic = crate::pictures::show(ui.ctx(), &o.id, None, o.thumb.as_deref(), visible);
+    let size_v = fit(pic.as_ref().map_or(known, |x| x.aspect));
+    let (rect, resp) = ui.allocate_exact_size(size_v, Sense::click());
+    let offered = o.state == OfferState::Offered;
+    let resp = if offered { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp };
+    let painter = ui.painter().clone();
+    match &pic {
+        Some(pic) => {
+            egui::Image::new(egui::load::SizedTexture::new(pic.id, size_v)).corner_radius(corners).paint_at(ui, rect);
+        }
+        None => {
+            painter.rect_filled(rect, corners, p.bubble);
+        }
+    }
+    let hovered = offered && ui.rect_contains_pointer(rect);
+    painter.rect_filled(rect, corners, Color32::from_black_alpha(if hovered { 70 } else { 105 }));
+    let c = rect.center() - vec2(0.0, 8.0 * z);
+    let mut action = None;
+    match o.state {
+        OfferState::Offered => {
+            painter.circle_filled(c - vec2(0.0, 6.0 * z), 20.0 * z, Color32::from_black_alpha(90));
+            icons::draw(&painter, Icon::Download, c - vec2(0.0, 6.0 * z), 22.0 * z, Color32::WHITE);
+            painter.text(c + vec2(0.0, 26.0 * z), egui::Align2::CENTER_CENTER, format!("Get  \u{b7}  {}", size(o.size)), egui::FontId::proportional(13.0 * z), Color32::WHITE);
+            // the red x on the corner says no
+            let r = Rect::from_center_size(pos2(rect.max.x - 5.3 * z, rect.min.y + 5.3 * z), vec2(20.0 * z, 20.0 * z));
+            let on_x = ui.rect_contains_pointer(r);
+            if hovered || on_x {
+                let b = ui.interact(r, theme::id(("offer_decline", &o.id)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Decline");
+                painter.circle_filled(r.center(), 9.0 * z, if b.hovered() { Color32::from_rgb(0xB0, 0x00, 0x14) } else { p.red });
+                painter.circle_stroke(r.center(), 9.0 * z, Stroke::new(1.5, p.chat));
+                icons::draw(&painter, Icon::Close, r.center(), 10.0 * z, Color32::WHITE);
+                if b.clicked() {
+                    action = Some(MsgAction::Decline(o.id.clone()));
+                }
+            }
+            if action.is_none() && resp.clicked() && !on_x {
+                action = Some(MsgAction::Accept(o.id.clone()));
+            }
+            if !on_x {
+                resp.on_hover_text(format!("{} ({}): click to get it", o.name, size(o.size)));
+            }
+        }
+        OfferState::Receiving(done) => {
+            let done = done.clamp(0.0, 1.0);
+            painter.text(c, egui::Align2::CENTER_CENTER, format!("{} %", (done * 100.0).round() as u32), egui::FontId::proportional(15.0 * z), Color32::WHITE);
+            let bar = Rect::from_center_size(c + vec2(0.0, 22.0 * z), vec2(rect.width() * 0.6, 4.0 * z));
+            painter.rect_filled(bar, CornerRadius::same(2), Color32::from_white_alpha(60));
+            painter.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * done, bar.height())), CornerRadius::same(2), Color32::WHITE);
+            resp.on_hover_text(format!("{} ({})", o.name, size(o.size)));
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+        }
+    }
+    if let Some(t) = time_galley(&painter, o.ts, h24, false, z, Color32::WHITE) {
+        let pill = Rect::from_min_size(pos2(rect.max.x - 8.0 * z - t.size().x - 12.0 * z, rect.max.y - 6.0 * z - t.size().y - 6.0 * z), t.size() + vec2(12.0 * z, 6.0 * z));
+        painter.rect_filled(pill, CornerRadius::same((9.0 * z).round() as u8), Color32::from_black_alpha(120));
+        painter.galley(pill.min + vec2(6.0 * z, 3.0 * z), t, Color32::WHITE);
+    }
+    action
 }
 
 fn composer(ui: &mut Ui, area: Rect, chat: Chat, p: Palette) -> (Compose, bool) {
