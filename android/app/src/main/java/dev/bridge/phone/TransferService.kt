@@ -62,6 +62,8 @@ class TransferService : Service() {
                     val busy = list.filter { it.running }
                     if (busy.isEmpty()) {
                         delay(2000) // a new transfer may follow right away
+                        // "wants to send you a file" and "File: ..." are answered now
+                        Notifier.clearFiles()
                         if (foreground) {
                             stopForeground(STOP_FOREGROUND_REMOVE)
                         } else if (PeerService.isRunning) {

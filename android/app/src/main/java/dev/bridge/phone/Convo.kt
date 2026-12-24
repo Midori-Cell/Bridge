@@ -37,7 +37,10 @@ class Convo(
     }
 
     fun sendFiles(context: Context, uris: List<Uri>) {
-        if (uris.isNotEmpty()) TransferService.sendFilesTo(context, uris, id)
+        if (uris.isNotEmpty()) {
+            Gifs.keepAll(uris) // GIFs you send go into your collection
+            TransferService.sendFilesTo(context, uris, id)
+        }
     }
 
     fun tap(context: Context, note: Note, saved: Map<String, String>) {

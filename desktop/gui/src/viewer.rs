@@ -137,6 +137,8 @@ impl Viewer {
                     (None, Some(pic)) => (Some(pic.id), Some(pic.aspect)),
                     _ => (None, None),
                 };
+                // a GIF moves here too (its frames are smaller; they are drawn at the size of the picture)
+                let tex = if bridge_core::thumb::is_gif_name(&f.name) { crate::gifs::frame(ctx, &format!("f:{}", f.id), &path, true).map(|n| n.id).or(tex) } else { tex };
                 let real = px.map(|px| px / ppp);
                 let base = real.map(|real| {
                     let fit = (area.width() / real.x).min(area.height() / real.y);

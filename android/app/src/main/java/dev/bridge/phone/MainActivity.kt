@@ -64,6 +64,8 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         Bridge.setVisible(true)
+        // what the notifications said is on screen now
+        Notifier.clearAll()
     }
 
     override fun onStop() {

@@ -87,6 +87,8 @@ pub enum Compose {
     SendText,
     SendClipboard,
     PickFiles,
+    /// Open or close the panel of your GIFs.
+    Gifs,
 }
 
 /// What the user did to a message in the chat.
@@ -105,6 +107,8 @@ pub enum MsgAction {
     Accept(String),
     /// Say no to a file the other side offered (the transfer id).
     Decline(String),
+    /// Stop sending one of mine (the transfer id).
+    Cancel(String),
 }
 
 pub enum HistoryAction {

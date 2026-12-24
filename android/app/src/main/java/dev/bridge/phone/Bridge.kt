@@ -335,7 +335,7 @@ object Bridge {
                 // while the app is closed (it keeps following the PC only with "Receive while app is closed") a new message is announced
                 val prior = lastId
                 if (!visible && prior != null) {
-                    news.lastOrNull { it.src == "pc" && it.id > prior }?.let { Notifier.message(pc.name, it.text ?: ("File: " + (it.file?.name ?: ""))) }
+                    news.lastOrNull { it.src == "pc" && it.id > prior }?.let { Notifier.message(pc.name, it.text ?: ("File: " + (it.file?.name ?: "")), file = it.file != null) }
                 }
                 val gone = r.deleted.toSet()
                 history.merge(pc.id, news, gone, r.lastId, r.del)
@@ -534,6 +534,8 @@ object Bridge {
     }
 
     fun describe(uri: Uri): Pair<String, Long> {
+        // a file of the app itself (a GIF of the collection)
+        if (uri.scheme == "file") uri.path?.let { java.io.File(it) }?.let { return it.name to it.length() }
         var name = "file"
         var size = -1L
         try {
@@ -758,6 +760,7 @@ object Bridge {
             val sum = digest.digest().joinToString("") { "%02x".format(it) }
             if (file.sha256.isNotEmpty() && !sum.equals(file.sha256, ignoreCase = true)) throw Problem("The file arrived damaged.")
             resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+            if (Gifs.isGif(file.name)) Gifs.keepAll(listOf(uri))
             val map = _saved.value + (file.id to uri.toString())
             store.saveSaved(map)
             _saved.value = map

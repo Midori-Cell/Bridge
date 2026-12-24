@@ -23,11 +23,11 @@ class PeerService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        // The first versions used another channel; Android keeps a channel's settings, so it is replaced by a new,
-        // silent one instead of being changed.
-        manager.deleteNotificationChannel(OLD_CHANNEL)
+        // Android needs a notification while Bridge listens in the background. It goes to a channel that is switched
+        // off from the start, so it is not shown. The older channels (shown) are removed.
+        OLD_CHANNELS.forEach { manager.deleteNotificationChannel(it) }
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Receiving in the background", NotificationManager.IMPORTANCE_MIN).apply {
+            NotificationChannel(CHANNEL, "Receiving in the background (hidden)", NotificationManager.IMPORTANCE_NONE).apply {
                 setShowBadge(false)
                 setSound(null, null)
                 enableVibration(false)
@@ -48,8 +48,8 @@ class PeerService : Service() {
     }
 
     companion object {
-        private const val OLD_CHANNEL = "receiving"
-        private const val CHANNEL = "receiving_quiet"
+        private val OLD_CHANNELS = listOf("receiving", "receiving_quiet")
+        private const val CHANNEL = "receiving_hidden"
         /** Its notification; while files are sent or received, [TransferService] shows the progress in it. */
         const val ID = 2
 

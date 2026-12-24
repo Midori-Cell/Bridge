@@ -360,8 +360,38 @@ impl Hub {
     }
 
     /// Offer files to one phone. Hashing big files takes a moment, so this runs in the background.
+    /// A GIF that was sent or received goes into the collection (see `gifs`).
+    pub fn keep_gif(&self, path: &Path) {
+        crate::gifs::keep(self.bridge.data_dir(), path);
+    }
+
+    /// Choose GIF files and put them into the collection.
+    pub fn add_gifs(self: &Arc<Self>) {
+        let me = self.clone();
+        std::thread::spawn(move || {
+            if let Some(paths) = rfd::FileDialog::new().set_title("Add GIFs").add_filter("GIF", &["gif", "GIF"]).pick_files() {
+                let added = paths.iter().filter(|p| crate::gifs::keep(me.bridge.data_dir(), p).is_some()).count();
+                let skipped = paths.len() - added;
+                let text = match (added, skipped) {
+                    (1, 0) => "1 GIF added".to_string(),
+                    (n, 0) => format!("{n} GIFs added"),
+                    (n, s) => format!("{n} added, {s} were not GIF files"),
+                };
+                me.toast(text, skipped > 0);
+                me.repaint();
+            }
+        });
+    }
+
+    pub fn open_gif_folder(&self) {
+        let dir = crate::gifs::folder(self.bridge.data_dir());
+        let _ = std::fs::create_dir_all(&dir);
+        open_folder(&dir);
+    }
+
     pub fn send_files(self: &Arc<Self>, phone: &str, paths: Vec<PathBuf>) {
         for path in paths {
+            self.keep_gif(&path);
             let (me, phone) = (self.clone(), phone.to_string());
             self.rt.spawn(async move {
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -420,6 +450,7 @@ impl Hub {
 
     pub fn send_peer_files(self: &Arc<Self>, peer: &str, paths: Vec<PathBuf>) {
         for path in paths {
+            self.keep_gif(&path);
             let me = self.clone();
             let peer = peer.to_string();
             self.rt.spawn(async move {
@@ -618,6 +649,9 @@ impl Hub {
                 match rx.recv().await {
                     Ok(Event::NoteAdded(n)) if n.src != "pc" => {
                         me.incoming(true, &n.dev);
+                        if let Some(p) = n.file.as_ref().and_then(|f| f.local_path.as_deref()) {
+                            me.keep_gif(Path::new(p));
+                        }
                         match (n.kind, n.text.as_deref(), n.file.as_ref()) {
                             (NoteKind::Text, Some(text), _) if me.settings().copy_incoming_text => {
                                 match me.write_clipboard_text(text) {
@@ -636,6 +670,9 @@ impl Hub {
                     }
                     Ok(Event::PeerNote { peer_id, note }) if note.src != "pc" => {
                         me.incoming(false, &peer_id);
+                        if let Some(p) = note.file.as_ref().and_then(|f| f.local_path.as_deref()) {
+                            me.keep_gif(Path::new(p));
+                        }
                         match (note.kind, note.file.as_ref()) {
                             (NoteKind::File, Some(f)) => {
                                 me.toast(format!("{} received from {}", f.name, note.src), false);

@@ -116,6 +116,7 @@ impl App {
                 self.bubble_changed = Some(std::time::Instant::now());
             }
             self.compose_action(out.compose, c);
+            self.show_gif_panel(ui.ctx(), out.rect, c);
             if let Some(a) = out.msg {
                 self.message_action(ui.ctx(), a, c);
             }
@@ -213,11 +214,45 @@ impl App {
             MsgAction::ShowFolder(f) => self.hub.show_file(&f),
             MsgAction::Accept(id) => self.hub.accept_file(&id),
             MsgAction::Decline(id) => self.hub.decline_file(&id),
+            MsgAction::Cancel(id) => self.hub.cancel_transfer(&id),
             MsgAction::OpenLink(url) => {
                 if let Err(e) = open::that_detached(&url) {
                     self.hub.toast(format!("Could not open the link: {e}"), true);
                 }
             }
+        }
+    }
+
+    /// The panel of your GIFs, over the chat just above the text box.
+    fn show_gif_panel(&mut self, ctx: &egui::Context, chat_rect: Rect, c: &Conv) {
+        let Some(panel) = &mut self.gif_panel else { return };
+        let width = (chat_rect.width() - 28.0).min(640.0);
+        let bottom_left = egui::pos2(chat_rect.min.x + 14.0, chat_rect.max.y - chat::COMPOSER_H + 4.0);
+        let out = panel.show(ctx, self.hub.bridge.data_dir(), bottom_left, width);
+        if let Some(file) = out.send {
+            crate::gifs::touch(&file);
+            if c.phone {
+                self.hub.send_files(&c.id, vec![file]);
+            } else {
+                self.hub.send_peer_files(&c.id, vec![file]);
+            }
+            self.jump_after = Some(c.notes.len());
+            self.gif_panel = None;
+            return;
+        }
+        if out.add {
+            self.hub.add_gifs();
+            panel.refresh();
+        }
+        if out.folder {
+            self.hub.open_gif_folder();
+        }
+        if let Some(file) = out.remove {
+            crate::gifs::remove(&file);
+            panel.refresh();
+        }
+        if out.close {
+            self.gif_panel = None;
         }
     }
 
@@ -240,6 +275,9 @@ impl App {
             (Compose::SendClipboard, true) => {
                 let (hub, id) = (self.hub.clone(), c.id.clone());
                 std::thread::spawn(move || hub.send_clipboard_to(&id));
+            }
+            (Compose::Gifs, _) => {
+                self.gif_panel = if self.gif_panel.is_some() { None } else { Some(crate::gifs::Panel::new()) };
             }
             (Compose::PickFiles, true) => self.hub.pick_and_send_files(&c.id, &c.name),
             (Compose::PickFiles, false) => self.hub.pick_and_send_peer_files(&c.id, &c.name),
@@ -757,9 +795,10 @@ fn custom_color_picker(ui: &mut Ui, rgb: &mut [u8; 3]) {
     }
 }
 
-/// An incoming picture with a preview that is offered or on its way: it is shown in the chat, not under it.
+/// A picture with a preview, coming in or going to another PC, that is offered or on its way: it is shown in the
+/// chat, not under it (on both sides).
 pub(crate) fn in_chat(t: &bridge_core::TransferInfo) -> bool {
-    matches!(t.dir, Direction::ToPc | Direction::FromPeer)
+    matches!(t.dir, Direction::ToPc | Direction::FromPeer | Direction::ToPeer)
         && t.thumb.is_some()
         && bridge_core::thumb::is_picture_name(&t.name)
         && matches!(t.state, TransferState::Offered | TransferState::Hashing | TransferState::Active | TransferState::Queued | TransferState::Done)
@@ -774,23 +813,27 @@ impl App {
         let mut out: Vec<chat::Offer> = all
             .into_iter()
             .filter(|t| t.device_id == id && in_chat(t) && t.state != TransferState::Done)
-            .filter(|t| if phone { t.dir == Direction::ToPc } else { t.dir == Direction::FromPeer })
+            .filter(|t| if phone { t.dir == Direction::ToPc } else { matches!(t.dir, Direction::FromPeer | Direction::ToPeer) })
             .map(|t| {
                 let ts = *self.offer_seen.entry(t.id.clone()).or_insert(now);
+                let own = t.dir == Direction::ToPeer;
                 let state = match t.state {
+                    TransferState::Offered if own => chat::OfferState::Waiting(format!("Waiting for {} to accept", t.device)),
+                    TransferState::Queued => chat::OfferState::Waiting(format!("Sent when {} is online", t.device)),
                     TransferState::Offered => chat::OfferState::Offered,
                     _ => chat::OfferState::Receiving(if t.size == 0 { 0.0 } else { t.done as f32 / t.size as f32 }),
                 };
-                chat::Offer { id: t.id, name: t.name, size: t.size, thumb: t.thumb, ts, state }
+                chat::Offer { id: t.id, name: t.name, size: t.size, thumb: t.thumb, ts, state, own }
             })
             .collect();
         // Debug builds only: `BRIDGE_DEBUG_FILES=1` with a base64 JPEG in `BRIDGE_DEBUG_THUMB` adds an offered and an
         // incoming picture, to look at them without a second device.
         #[cfg(debug_assertions)]
         if let (Ok(_), Ok(thumb)) = (std::env::var("BRIDGE_DEBUG_FILES"), std::env::var("BRIDGE_DEBUG_THUMB")) {
-            let fake = |key: &str, state| chat::Offer { id: key.into(), name: format!("{key}.jpg"), size: 4_200_000, thumb: Some(thumb.clone()), ts: now - 60.0, state };
-            out.push(fake("debug-offer", chat::OfferState::Offered));
-            out.push(fake("debug-coming", chat::OfferState::Receiving(0.42)));
+            let fake = |key: &str, state, own| chat::Offer { id: key.into(), name: format!("{key}.jpg"), size: 4_200_000, thumb: Some(thumb.clone()), ts: now - 60.0, state, own };
+            out.push(fake("debug-offer", chat::OfferState::Offered, false));
+            out.push(fake("debug-coming", chat::OfferState::Receiving(0.42), false));
+            out.push(fake("debug-mine", chat::OfferState::Waiting("Waiting for MacBook Air to accept".into()), true));
         }
         out.sort_by(|a, b| a.ts.total_cmp(&b.ts));
         out

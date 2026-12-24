@@ -36,6 +36,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -102,6 +104,26 @@ fun HomeScreen(onPair: () -> Unit) {
     var sending by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         latest?.sendFiles(context, uris)
+    }
+    // your GIFs: the sheet, and adding GIF files to them
+    var gifs by remember { mutableStateOf(false) }
+    val gifScope = rememberCoroutineScope()
+    val gifPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) gifScope.launch {
+            val n = Gifs.add(uris)
+            toast(context, if (n == 1) "1 GIF added" else "$n GIFs added")
+        }
+    }
+    if (gifs) {
+        GifSheet(
+            onSend = { file ->
+                latest?.sendFiles(context, listOf(android.net.Uri.fromFile(file)))
+                Gifs.touch(file)
+                gifs = false
+            },
+            onAdd = { gifPicker.launch(arrayOf("image/gif")) },
+            onClose = { gifs = false },
+        )
     }
     val listState = rememberLazyListState()
     val focus = LocalFocusManager.current
@@ -239,6 +261,7 @@ fun HomeScreen(onPair: () -> Unit) {
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Pill("Files", onClick = { picker.launch(arrayOf("*/*")) })
+                    Pill("GIF", onClick = { gifs = true })
                     Pill("Clipboard", onClick = {
                         val clip = clipboardText(context)
                         if (clip == null) toast(context, "The clipboard is empty.") else text = if (text.isEmpty()) clip else text + clip
@@ -285,7 +308,7 @@ fun HomeScreen(onPair: () -> Unit) {
     viewing?.let { (pics, index) -> PictureViewer(pics, index) { viewing = null } }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun Bubble(note: Note, state: FileState, time: String, onTap: () -> Unit, onCopy: () -> Unit, onReply: () -> Unit, onDelete: () -> Unit) {
     val p = LocalPalette.current
@@ -295,11 +318,10 @@ private fun Bubble(note: Note, state: FileState, time: String, onTap: () -> Unit
     val quiet = if (mine) Color.White.copy(alpha = 0.85f) else p.label2
     val shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = if (mine) 18.dp else 6.dp, bottomEnd = if (mine) 6.dp else 18.dp)
     var menu by remember { mutableStateOf(false) }
-    // The menu opens where the finger is, so it is always on screen, even for a message that is longer than the chat.
-    var menuAt by remember { mutableStateOf(IntOffset.Zero) }
     val haptic = LocalHapticFeedback.current
-    val openMenu = rememberUpdatedState<(Offset) -> Unit> { at ->
-        menuAt = IntOffset(at.x.roundToInt(), at.y.roundToInt())
+    // A long press anywhere on the message opens its actions at the bottom of the screen, so they are always in
+    // reach, also for a message that is longer than the chat.
+    val openMenu = rememberUpdatedState<(Offset) -> Unit> {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         menu = true
     }
@@ -338,19 +360,23 @@ private fun Bubble(note: Note, state: FileState, time: String, onTap: () -> Unit
                     Txt(time, Modifier.align(Alignment.End).offset(x = 3.dp, y = 2.dp), color = quiet, size = 11.sp)
                 }
             }
-            Box(Modifier.offset { menuAt }) {
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(p.card)) {
-                    if (note.isFile) {
-                        state.action?.let { action ->
-                            MenuRow(action, R.drawable.ic_file, p.label) { menu = false; onTap() }
+            if (menu) {
+                ModalBottomSheet(onDismissRequest = { menu = false }, containerColor = p.card) {
+                    Column(Modifier.padding(bottom = 24.dp)) {
+                        val preview = note.file?.name ?: note.text.orEmpty().trim()
+                        Txt(preview, Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = p.label2, size = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (note.isFile) {
+                            state.action?.let { action ->
+                                MenuRow(action, R.drawable.ic_file, p.label) { menu = false; onTap() }
+                            }
+                        } else {
+                            MenuRow("Copy", R.drawable.ic_copy, p.label) { menu = false; onCopy() }
+                            if (!note.pending) MenuRow("Reply", R.drawable.ic_reply, p.label) { menu = false; onReply() }
                         }
-                    } else {
-                        MenuRow("Copy", R.drawable.ic_copy, p.label) { menu = false; onCopy() }
-                        if (!note.pending) MenuRow("Reply", R.drawable.ic_reply, p.label) { menu = false; onReply() }
-                    }
-                    // a picture that is offered can be declined; once it is on its way there is nothing to decline
-                    if (!note.isOffer || state.action != null) {
-                        MenuRow(if (note.isOffer) "Decline" else if (note.pending) "Cancel sending" else "Delete", R.drawable.ic_trash, p.red) { menu = false; onDelete() }
+                        // a picture that is offered can be declined; once it is on its way there is nothing to decline
+                        if (!note.isOffer || state.action != null) {
+                            MenuRow(if (note.isOffer) "Decline" else if (note.pending) "Cancel sending" else "Delete", R.drawable.ic_trash, p.red) { menu = false; onDelete() }
+                        }
                     }
                 }
             }

@@ -14,6 +14,7 @@ mod icon;
 mod icons;
 mod minimize;
 mod files;
+mod gifs;
 mod notify;
 mod sound;
 mod viewer;

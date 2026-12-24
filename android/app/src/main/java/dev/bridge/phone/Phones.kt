@@ -168,7 +168,7 @@ object Phones {
             onChange = { refresh() },
             onFileReceived = { fp, note, file ->
                 saved(note, file)
-                if (!screenOn) Notifier.message(_peers.value.firstOrNull { it.fp == fp }?.name ?: "Phone", "File: " + (note.file?.name ?: ""))
+                if (!screenOn) Notifier.message(_peers.value.firstOrNull { it.fp == fp }?.name ?: "Phone", "File: " + (note.file?.name ?: ""), file = true)
             },
             onText = { fp, from, text ->
                 if (!screenOn) Notifier.message(from.ifBlank { _peers.value.firstOrNull { it.fp == fp }?.name ?: "Phone" }, text)
@@ -256,7 +256,7 @@ object Phones {
         _nearby.value = synchronized(nearbyMap) { nearbyMap.values.filter { it.fp !in paired }.sortedBy { it.name.lowercase() } }
         if (!screenOn) {
             newReq.firstOrNull()?.let { notify("${it.name} wants to pair", "Open Bridge to compare the code.") }
-            fresh.firstOrNull()?.let { Notifier.message("${it.peerName} wants to send you a file", it.name) }
+            fresh.firstOrNull()?.let { Notifier.message("${it.peerName} wants to send you a file", it.name, file = true) }
         }
         // copies made for files that waited for an offline phone are not needed any more
         copies.entries.removeAll { (tid, file) ->
@@ -418,6 +418,7 @@ object Phones {
     /** A file arrived: move it from the app's private folder to Downloads/Bridge, like files from a PC. */
     private fun saved(note: Note, file: File) {
         val f = note.file ?: return
+        Gifs.keepFile(file, f.name)
         scope.launch {
             try {
                 val resolver = app.contentResolver
@@ -552,6 +553,8 @@ object Phones {
         override fun thumb(): String? = Thumbs.make(context, uri)
         override fun keepPreview(id: String) = Thumbs.keep(context, id, uri)
         private val meta: Pair<String, Long> by lazy {
+            // a file of the app itself (a GIF of the collection)
+            if (uri.scheme == "file") uri.path?.let { java.io.File(it) }?.let { return@lazy it.name to it.length() }
             var name = "file"
             var size = -1L
             try {

@@ -52,6 +52,12 @@ the paired devices with *Remove*,
 switch; messages from a PC are only noticed while Bridge is open or *Receive while app is closed* is on), and
 **Appearance**: *System* (follows Android, the default), *Off* (always light) or *On* (always dark).
 
+### GIFs
+
+**GIF** next to **Files** opens your own GIFs: tap one to send it, long-press to take it out, **Add** to add GIF files.
+Every GIF you send or receive is added by itself. They are kept inside the app; nothing comes from the internet. GIFs
+move in the chat.
+
 ### Sending files from other apps
 
 In a gallery, file manager or browser choose **Share > Bridge**, pick the PC, and tap **Send**. Text can be shared too and

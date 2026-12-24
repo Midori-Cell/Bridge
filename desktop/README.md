@@ -35,6 +35,10 @@ What another PC can see of you: your PC's name, nothing else. Not your phone, yo
 **The sidebar** lists your paired phones and PCs with their last activity and a short preview. **Search** filters them by
 name or last message. **Settings** is at the bottom.
 
+**GIFs:** the *GIF* button next to *Files* opens your own GIFs; click one to send it. Every GIF you send or receive is
+added by itself, and *Add GIFs…* adds your own (they are kept in the `gifs` folder in Bridge's data folder; nothing comes
+from the internet). Right-click a GIF to take it out. GIFs move in the chat and in the large view.
+
 A device that sent you something you have not looked at yet pulses blue in the sidebar (with a dot) until you
 click it. When you come back to the window after a message arrived (from the tray, the taskbar or a notification),
 Bridge opens the conversation of the device that wrote last. Scroll bars only appear while you scroll.
@@ -87,7 +91,8 @@ Stop a file request that is not accepted after* withdraws the request automatica
 the other person answers).
 A **picture** (from a phone or a PC) shows up right in the chat instead, as its blurred preview with *Get*: click it
 to fetch the picture, or the red x on its corner to decline. While it comes in, the bubble shows how far it is; then
-the picture itself takes its place.
+the picture itself takes its place. A picture you send to another PC (dropped or pasted with Ctrl+V) shows in your
+chat the same way, with "Waiting for NAME to accept" and a red x to stop sending it.
 
 **Pictures** appear in the chat as pictures, not as file cards. A picture that was offered shows a small preview enlarged, so
 blurred, and nothing is downloaded until you click it; then it is received and shown sharp. Clicking a received or sent picture

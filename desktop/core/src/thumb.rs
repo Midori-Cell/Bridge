@@ -103,9 +103,75 @@ pub fn decode_file(path: &Path, max_edge: u32) -> Option<Rgba> {
     Some(Rgba { width: rgba.width(), height: rgba.height(), pixels: rgba.into_raw() })
 }
 
+/// Is the file name a GIF (which may move)?
+pub fn is_gif_name(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".gif")
+}
+
+/// One picture of a moving GIF and how long it stays, in milliseconds.
+pub struct Frame {
+    pub picture: Rgba,
+    pub delay_ms: u32,
+}
+
+/// The pictures of a GIF, made at most `max_edge` pixels on the long side, at most `max_frames` of them.
+/// `None` when it cannot be read; one frame for a still GIF.
+pub fn decode_gif(path: &Path, max_edge: u32, max_frames: usize) -> Option<Vec<Frame>> {
+    use image::AnimationDecoder;
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_PICTURE_BYTES {
+        return None;
+    }
+    let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+    let mut decoder = image::codecs::gif::GifDecoder::new(file).ok()?;
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(MAX_DECODE_BYTES);
+    decoder.set_limits(limits).ok()?;
+    let mut out = Vec::new();
+    let mut budget = MAX_DECODE_BYTES;
+    for frame in decoder.into_frames().take(max_frames) {
+        let frame = frame.ok()?;
+        let (num, den) = frame.delay().numer_denom_ms();
+        // browsers show a delay under 20 ms as 100 ms; so does Bridge
+        let delay_ms = if den == 0 { 100 } else { num / den };
+        let delay_ms = if delay_ms < 20 { 100 } else { delay_ms };
+        let img = DynamicImage::ImageRgba8(frame.into_buffer());
+        let img = if img.width().max(img.height()) > max_edge { img.thumbnail(max_edge, max_edge) } else { img };
+        let rgba = img.to_rgba8();
+        let bytes = rgba.as_raw().len() as u64;
+        if bytes > budget {
+            break;
+        }
+        budget -= bytes;
+        out.push(Frame { picture: Rgba { width: rgba.width(), height: rgba.height(), pixels: rgba.into_raw() }, delay_ms });
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_moving_gif_gives_its_frames() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a.gif");
+        {
+            let f = std::fs::File::create(&p).unwrap();
+            let mut enc = image::codecs::gif::GifEncoder::new(f);
+            let frames = (0..3u8).map(|i| {
+                let buf = image::RgbaImage::from_pixel(400, 200, image::Rgba([i * 80, 0, 0, 255]));
+                image::Frame::from_parts(buf, 0, 0, image::Delay::from_numer_denom_ms(70, 1))
+            });
+            enc.encode_frames(frames).unwrap();
+        }
+        let frames = decode_gif(&p, 160, 100).expect("frames");
+        assert_eq!(frames.len(), 3);
+        assert_eq!(frames[0].picture.width, 160);
+        assert_eq!(frames[0].picture.height, 80);
+        assert_eq!(frames[1].delay_ms, 70);
+        assert!(is_gif_name("x.GIF") && !is_gif_name("x.png"));
+    }
 
     fn sample(path: &Path, w: u32, h: u32) {
         let img = image::RgbImage::from_fn(w, h, |x, y| image::Rgb([(x * 255 / w) as u8, (y * 255 / h) as u8, 128]));

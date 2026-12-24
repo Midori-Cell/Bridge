@@ -112,6 +112,12 @@ pub struct App {
     zoom_changed: Option<Instant>,
     /// When the mouse wheel last scrolled: scroll bars are shown only shortly after.
     last_scroll: Option<Instant>,
+    /// The system says files are dragged over the window, but the mouse is used normally: that drag is over.
+    drag_stale: bool,
+    /// When the window was last in front or used.
+    last_seen: Option<Instant>,
+    /// The panel of your GIFs, while it is open.
+    pub(crate) gif_panel: Option<crate::gifs::Panel>,
     /// When each offered picture was first seen (transfer id → seconds), for its place in the chat.
     pub(crate) offer_seen: HashMap<String, f64>,
     zoom_saved: f32,
@@ -157,6 +163,9 @@ impl App {
             jump_after: None,
             zoom_seen: zoom,
             last_scroll: None,
+            drag_stale: false,
+            last_seen: None,
+            gif_panel: None,
             offer_seen: HashMap::new(),
             zoom_changed: None,
             zoom_saved: zoom,
@@ -295,17 +304,25 @@ impl eframe::App for App {
         // Linux (Wayland) a window brought back from the tray is often shown without getting the focus.
         let minimized = ctx.input(|i| i.viewport().minimized).unwrap_or(false);
         let used = ctx.input(|i| i.pointer.has_pointer() && (i.pointer.is_moving() || i.pointer.any_down() || i.events.iter().any(|e| matches!(e, egui::Event::MouseWheel { .. }))));
-        let seen = focused || (used && !minimized && !self.hub.hidden.load(Ordering::SeqCst));
+        // Mouse input reaches only a window that is on screen, whatever egui believes about it being hidden or
+        // minimized (on Wayland it cannot ask the system, and a window brought back by the panel is not noticed).
+        let seen = focused || used;
+        if used && !minimized {
+            self.hub.hidden.store(false, Ordering::SeqCst);
+        }
         if seen && self.hub.attention.swap(false, Ordering::SeqCst) {
             // also take back the request to the taskbar / panel (orange entry, a panel that stays shown)
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Reset));
         }
         if seen {
+            self.last_seen = Some(Instant::now());
             // open the conversation of the device that wrote last while nobody was looking
             if let Some((phone, id)) = crate::hub::lock(&self.hub.jump_to).take() {
                 self.sel = if phone { Sel::Phone(id) } else { Sel::Pc(id) };
             }
-            // the open conversation is being read
+        }
+        // The open conversation is being read: also right after a click on a device, when the mouse rests.
+        if self.last_seen.is_some_and(|t| t.elapsed() < Duration::from_secs(2)) {
             match &self.sel {
                 Sel::Phone(id) => self.hub.mark_read(true, id),
                 Sel::Pc(id) => self.hub.mark_read(false, id),
@@ -697,8 +714,23 @@ impl App {
         }
     }
 
-    fn drop_overlay(&self, ctx: &egui::Context) {
-        if ctx.input(|i| i.raw.hovered_files.is_empty()) {
+    fn drop_overlay(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.raw.hovered_files.is_empty() || !i.raw.dropped_files.is_empty()) {
+            self.drag_stale = false;
+            return;
+        }
+        // While files are really dragged over the window, the window gets no mouse moves, clicks or keys. Some
+        // systems (Linux, Wayland) never say that a drag left the window; then the first move, click or key shows
+        // that it is over, and the darkened window goes away.
+        let alive = ctx.input(|i| {
+            i.pointer.is_moving()
+                || i.pointer.any_down()
+                || i.events.iter().any(|e| matches!(e, egui::Event::Key { .. } | egui::Event::MouseWheel { .. } | egui::Event::Text(_)))
+        });
+        if alive {
+            self.drag_stale = true;
+        }
+        if self.drag_stale {
             return;
         }
         let target = match &self.sel {

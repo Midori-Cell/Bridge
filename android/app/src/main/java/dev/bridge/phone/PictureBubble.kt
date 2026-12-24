@@ -42,6 +42,12 @@ fun PictureContent(file: FileRef, state: FileState, quiet: Color) {
     val sharp by produceState<Bitmap?>(null, file.id, savedUri) {
         value = withContext(Dispatchers.IO) { Thumbs.sharp(context, file.id, savedUri) }
     }
+    // a GIF that is on this phone moves: the downloaded one, or the copy in your GIFs (one you sent)
+    val collection by Gifs.list.collectAsState()
+    val moving: android.net.Uri? = remember(file.id, savedUri, collection) {
+        if (!Gifs.isGif(file.name)) null
+        else savedUri?.let { android.net.Uri.parse(it) } ?: Gifs.find(file.name, file.size)?.let { android.net.Uri.fromFile(it) }
+    }
     val shown = sharp ?: small
     val ratio = if (shown != null && shown.height > 0) shown.width.toFloat() / shown.height else 1.3f
     val p = LocalPalette.current
@@ -53,6 +59,7 @@ fun PictureContent(file: FileRef, state: FileState, quiet: Color) {
                 // a small image drawn large with smoothing is what makes the preview blurred
                 Image(shown.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)
             }
+            if (moving != null) MovingGif(moving, Modifier.matchParentSize())
             if (sharp == null && file.dir == "to_phone") {
                 val label = when {
                     state.running -> state.status

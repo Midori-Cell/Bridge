@@ -55,14 +55,18 @@ pub struct Offer {
     /// When it was first seen, to put it in time order with the messages.
     pub ts: f64,
     pub state: OfferState,
+    /// Sent by this PC (shown on the right): it can be cancelled, not fetched.
+    pub own: bool,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum OfferState {
     /// Waiting for an answer.
     Offered,
-    /// Coming in: the part done.
+    /// On its way: the part done.
     Receiving(f32),
+    /// One of mine waiting for the other side: what it waits for.
+    Waiting(String),
 }
 
 /// The width the user dragged the messages to, separately for the own and the incoming ones.
@@ -141,6 +145,16 @@ fn transcript(ui: &mut Ui, outer: Rect, area: Rect, chat: &Chat, p: Palette) -> 
         // replaced by `edge_fades`, which follows the rounded corners of the transcript.
         ui.spacing_mut().scroll.fade.strength = 0.0;
         let wheel = wheel_zone(ui, outer);
+        // A new message scrolls the chat to the end when it was at the end (or the message is your own). It keeps
+        // following for a moment, while pictures get their size.
+        let count = notes.len() + chat.offers.len();
+        let follow_id = theme::id(("chat_follow", chat.id));
+        let (prev_count, was_at_end, mut follow_until): (usize, bool, f64) = ui.data(|d| d.get_temp(follow_id)).unwrap_or((count, true, 0.0));
+        let t_now = ui.input(|i| i.time);
+        if count > prev_count && (was_at_end || notes.last().is_some_and(|n| n.src == "pc")) {
+            follow_until = t_now + 0.8;
+        }
+        let follow = chat.jump_to_end || t_now < follow_until;
         let out = ScrollArea::vertical()
             .scroll_source(egui::scroll_area::ScrollSource { mouse_wheel: wheel, ..Default::default() })
             .id_salt(("chat_scroll", chat.id)).auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
@@ -169,7 +183,7 @@ fn transcript(ui: &mut Ui, outer: Rect, area: Rect, chat: &Chat, p: Palette) -> 
                             prev_day = Some(day);
                         }
                     }
-                    ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    ui.with_layout(Layout::top_down(if o.own { Align::Max } else { Align::Min }), |ui| {
                         if let Some(a) = offer_bubble(ui, &p, max_w, z, o, chat.time_24h) {
                             action = Some(a);
                         }
@@ -199,8 +213,9 @@ fn transcript(ui: &mut Ui, outer: Rect, area: Rect, chat: &Chat, p: Palette) -> 
                 });
             }
             ui.add_space(14.0 * z);
-            if chat.jump_to_end {
+            if follow {
                 ui.scroll_to_cursor(Some(Align::BOTTOM));
+                ui.ctx().request_repaint();
             }
             let h = ui.cursor().min.y - top - pad;
             if (h - last).abs() > 0.5 {
@@ -209,6 +224,8 @@ fn transcript(ui: &mut Ui, outer: Rect, area: Rect, chat: &Chat, p: Palette) -> 
             }
         });
         let overflow = (out.content_size.y - out.inner_rect.height()).max(0.0);
+        let at_end = follow || out.state.clamped_offset().y >= overflow - 40.0;
+        ui.data_mut(|d| d.insert_temp(follow_id, (count, at_end, follow_until)));
         edge_fades(ui, outer, out.state.clamped_offset().y, overflow - out.state.clamped_offset().y, p);
     });
     (action, width)
@@ -611,19 +628,27 @@ fn picture_bubble(ui: &mut Ui, p: &Palette, corners: CornerRadius, own: bool, ma
     // only pictures that are on screen are decoded
     let visible = ui.is_rect_visible(Rect::from_min_size(ui.cursor().min, fit(known)));
     let pic = crate::pictures::show(ui.ctx(), &f.id, path, f.thumb.as_deref(), visible);
-    let size = fit(pic.as_ref().map_or(known, |x| x.aspect));
+    // a GIF that is here moves (until its frames are ready, its first picture stands in)
+    let moving = match path {
+        Some(path) if bridge_core::thumb::is_gif_name(&f.name) => crate::gifs::frame(ui.ctx(), &format!("f:{}", f.id), path, visible),
+        _ => None,
+    };
+    let size = fit(moving.as_ref().map(|m| m.size).or(pic.as_ref().map(|x| x.aspect)).unwrap_or(known));
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let openable = path.is_some();
     let resp = if openable && !resp.dragged() { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp };
     let painter = ui.painter().clone();
-    match &pic {
-        Some(pic) => {
+    match (&moving, &pic) {
+        (Some(m), _) => {
+            egui::Image::new(egui::load::SizedTexture::new(m.id, size)).corner_radius(corners).paint_at(ui, rect);
+        }
+        (None, Some(pic)) => {
             egui::Image::new(egui::load::SizedTexture::new(pic.id, size)).corner_radius(corners).paint_at(ui, rect);
             if pic.blurred {
                 painter.rect_filled(rect, corners, Color32::from_white_alpha(30));
             }
         }
-        None => {
+        (None, None) => {
             painter.rect_filled(rect, corners, if own { p.tint } else { p.bubble });
             icons::draw(&painter, Icon::File, rect.center(), 22.0 * z, if own { p.on_tint } else { p.label2 });
         }
@@ -640,7 +665,7 @@ fn picture_bubble(ui: &mut Ui, p: &Palette, corners: CornerRadius, own: bool, ma
 /// A picture the other side wants to send: its blurred preview with "Get" (a click fetches it) and a red x to say
 /// no; while it comes in, how far it is.
 fn offer_bubble(ui: &mut Ui, p: &Palette, max_w: f32, z: f32, o: &Offer, h24: bool) -> Option<MsgAction> {
-    let corners = corners_for(false, z);
+    let corners = corners_for(o.own, z);
     let known = crate::pictures::known_aspect(ui.ctx(), &o.id).unwrap_or(vec2(4.0, 3.0));
     let edge = (260.0 * z).min(max_w);
     let fit = |a: Vec2| {
@@ -651,7 +676,7 @@ fn offer_bubble(ui: &mut Ui, p: &Palette, max_w: f32, z: f32, o: &Offer, h24: bo
     let pic = crate::pictures::show(ui.ctx(), &o.id, None, o.thumb.as_deref(), visible);
     let size_v = fit(pic.as_ref().map_or(known, |x| x.aspect));
     let (rect, resp) = ui.allocate_exact_size(size_v, Sense::click());
-    let offered = o.state == OfferState::Offered;
+    let offered = o.state == OfferState::Offered && !o.own;
     let resp = if offered { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp };
     let painter = ui.painter().clone();
     match &pic {
@@ -666,7 +691,26 @@ fn offer_bubble(ui: &mut Ui, p: &Palette, max_w: f32, z: f32, o: &Offer, h24: bo
     painter.rect_filled(rect, corners, Color32::from_black_alpha(if hovered { 70 } else { 105 }));
     let c = rect.center() - vec2(0.0, 8.0 * z);
     let mut action = None;
-    match o.state {
+    // one of mine can be stopped with the red x on its corner, until it is there
+    if o.own {
+        let r = Rect::from_center_size(pos2(rect.max.x - 5.3 * z, rect.min.y + 5.3 * z), vec2(20.0 * z, 20.0 * z));
+        if ui.rect_contains_pointer(rect) || ui.rect_contains_pointer(r) {
+            let b = ui.interact(r, theme::id(("offer_cancel", &o.id)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Stop sending");
+            painter.circle_filled(r.center(), 9.0 * z, if b.hovered() { Color32::from_rgb(0xB0, 0x00, 0x14) } else { p.red });
+            painter.circle_stroke(r.center(), 9.0 * z, Stroke::new(1.5, p.chat));
+            icons::draw(&painter, Icon::Close, r.center(), 10.0 * z, Color32::WHITE);
+            if b.clicked() {
+                action = Some(MsgAction::Cancel(o.id.clone()));
+            }
+        }
+    }
+    match &o.state {
+        OfferState::Waiting(text) => {
+            let g = widgets::one_line(&painter, text, 13.0 * z, Color32::WHITE, rect.width() - 24.0 * z);
+            painter.galley(c - g.size() / 2.0, g, Color32::WHITE);
+            resp.on_hover_text(format!("{} ({})", o.name, size(o.size)));
+        }
+        OfferState::Offered if o.own => {}
         OfferState::Offered => {
             painter.circle_filled(c - vec2(0.0, 6.0 * z), 20.0 * z, Color32::from_black_alpha(90));
             icons::draw(&painter, Icon::Download, c - vec2(0.0, 6.0 * z), 22.0 * z, Color32::WHITE);
@@ -749,8 +793,17 @@ fn composer(ui: &mut Ui, area: Rect, chat: Chat, p: Palette) -> (Compose, bool) 
             at.map(|n| i.events.remove(n)).is_some()
         });
     }
-    ui.scope_builder(UiBuilder::new().max_rect(field.shrink2(vec2(12.0, 10.0))), |ui| {
-        ScrollArea::vertical().id_salt("composer_scroll").auto_shrink([false, false]).show(ui, |ui| {
+    let inner = field.shrink2(vec2(12.0, 10.0));
+    ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
+        // Long text scrolls inside the box. (egui makes a scroll area at least 64 points high unless told otherwise,
+        // which let the text run over the buttons under the box.)
+        ui.set_clip_rect(inner.intersect(ui.clip_rect()));
+        ScrollArea::vertical()
+            .id_salt("composer_scroll")
+            .auto_shrink([false, false])
+            .max_height(inner.height())
+            .min_scrolled_height(inner.height())
+            .show(ui, |ui| {
             // the text you type follows the size of the chat too
             if let Some(body) = ui.style_mut().text_styles.get_mut(&TextStyle::Body) {
                 body.size *= chat.zoom;
@@ -773,6 +826,9 @@ fn composer(ui: &mut Ui, area: Rect, chat: Chat, p: Palette) -> (Compose, bool) 
         let can_send = !chat.text.trim().is_empty();
         if widgets::secondary(ui, "Files").on_hover_text("Choose files to send. You can also drop them on the window.").clicked() {
             action = Compose::PickFiles;
+        }
+        if widgets::secondary(ui, "GIF").on_hover_text("Send one of your GIFs").clicked() {
+            action = Compose::Gifs;
         }
         if chat.clipboard && widgets::secondary(ui, "Clipboard").on_hover_text("Send the text you copied").clicked() {
             action = Compose::SendClipboard;
